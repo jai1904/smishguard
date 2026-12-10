@@ -1,0 +1,35 @@
+# Data: never committed. Licences may forbid redistribution.
+data/raw/
+data/processed/
+data/interim/
+
+# Environments
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Models / artifacts
+*.mlpackage/
+*.mlmodel
+models/
+reports/figures/
+*.pt
+*.bin
+*.safetensors
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Derived model + parity fixtures (fixtures embed raw corpus text)
+artifacts/
+
+# Xcode / SwiftPM
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+.swiftpm/

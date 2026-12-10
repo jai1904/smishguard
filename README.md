@@ -1,0 +1,325 @@
+# smishguard
+
+On-device SMS scam detection for iOS — with a provenance audit of the public
+corpora it is trained on, and an adversarial robustness evaluation.
+
+**Status:** week 1 of 6. Data audit and baseline complete; the Core ML
+deployment path converts, runs and is numerically verified on the dev Mac.
+
+---
+
+## Why this repo leads with a data audit
+
+The obvious version of this project is "train a classifier on a public smishing
+dataset, report 99% accuracy." The first run here did exactly that: **F1 0.992**.
+Auditing the data moved that number twice, in two different senses:
+
+| evaluation | F1 |
+|---|---:|
+| naive split, same corpora | 0.992 |
+| **in-distribution**, split on paraphrase families | **0.956** |
+| **cross-corpus transfer**, excluding near-duplicates of training data | **0.829** |
+
+The second number corrects a leak. The third answers a harder and more useful
+question — what happens on messages unlike anything in training — and is the one
+that should be quoted for a filter meant to meet novel scams.
+
+Three compounding problems got us there:
+
+### 1. The "2025" dataset is largely a 2012 dataset re-labelled
+
+46.4% of unique texts in the Mendeley (2025) balanced spam/smishing corpus
+appear verbatim in the UCI SMS Spam Collection (2012). The re-labelling is
+deterministic: UCI `ham` stays `ham`; UCI `spam` is *subdivided* into Mendeley
+`spam` and `smishing`.
+
+Verbatim overlap understates it. Measured per class, counting exact copies and
+then near-duplicates at ≥0.70 cosine:
+
+| Mendeley class | exact UCI copy | near-duplicate | no close UCI relative |
+|---|---:|---:|---:|
+| ham | 3,022 | 256 | 115 |
+| smishing | 395 | 1,595 | 664 |
+| spam | 405 | 1,314 | 225 |
+
+So **75% of the `smishing` class is UCI spam, verbatim or paraphrased.** Only
+664 messages have no close UCI relative.
+
+### 2. Most of the remainder is thesaurus-augmented, not collected
+
+613 messages contain the word `embody` — all in Mendeley, all labelled
+malicious, none grammatical:
+
+```
+urgent! dear fl1pkart customer, we embody sample to contact you...
+urgent we embody trying to contact you last weekends draw shows...
+```
+
+UCI's original is the well-known *"we are trying to contact you"*. A systematic
+scan (`scripts/detect_augmentation.py`) finds **21 tokens** appearing ≥40 times
+and ≥98% exclusively in one corpus — `ingest`, `yell`, `constitute`, `possess`,
+`arrogate`, `suffice`, `institutionalize` — substitutions for *eat, shout, be,
+have, claim, be enough*. A model rewarded for learning these is being rewarded
+for identifying the **generator**, not the threat.
+
+### 3. The paraphrases break the train/test split
+
+This is the one that actually destroyed the headline number. Thesaurus siblings
+share neither exact text nor a template key, so a conventional grouped split
+separates them happily:
+
+```
+TRAIN (UCI)      our mobile number has won £5000, to claim calls us back
+                 or ring the claims hot line on 09050005321
+TEST  (Mendeley) our mobile number experience advance £5000, to claim calls
+                 us back or environ the claims hot line on 0905...
+```
+
+Measured with char 3–5-gram cosine similarity, **51.8% of test rows had a
+near-duplicate in train** at ≥0.70. `src/smishguard/near_dup.py` runs union-find
+over that similarity graph; the 9,130 deduplicated messages collapse into
+**5,091 paraphrase families** (largest: 93 messages). Splitting on those
+families drops leakage to 2.3%.
+
+Threshold chosen by inspection: at 0.70 every sampled pair is the same message;
+at 0.60 unrelated short texts start merging.
+
+Full numbers: [`reports/source_audit.md`](reports/source_audit.md) ·
+[`reports/augmentation_artifacts.md`](reports/augmentation_artifacts.md)
+
+## Results
+
+TF-IDF + logistic regression, split on semantic paraphrase families.
+
+| ablation | precision | recall | F1 | PR-AUC |
+|---|---:|---:|---:|---:|
+| none (headline) | 0.992 | 0.924 | **0.956** | 0.993 |
+| URLs deleted | 0.989 | 0.919 | 0.953 | 0.992 |
+| numbers deleted | 0.993 | 0.919 | 0.954 | 0.993 |
+| URLs + numbers deleted | 0.987 | 0.917 | 0.950 | 0.992 |
+
+Ablations **delete** the matched span rather than substituting a placeholder.
+This matters: `TfidfVectorizer` tokenises `<NUM>` to the ordinary token `num`,
+so placeholder-substitution hands the model a clean *contains-a-phone-number*
+boolean — the very shortcut the ablation is meant to remove. With placeholders,
+"ablated" models scored **higher** than the baseline.
+
+Deleting both URLs and numbers costs only 0.006 F1, so the signal is largely
+lexical rather than surface-feature shortcut. A classifier using *only* the
+`source` column scores 0.896 accuracy, which is the floor any result must clear.
+
+**Source-held-out transfer — the number that matters:**
+
+| test set | n | malicious | precision | recall | F1 |
+|---|---:|---:|---:|---:|---:|
+| all Mendeley rows | 3,971 | 91% | 0.999 | 0.933 | 0.965 |
+| Mendeley rows with no UCI near-duplicate | 894 | 88% (785/109) | 1.000 | 0.708 | **0.829** |
+
+Trained on UCI and tested on the 894 Mendeley messages with no close UCI
+relative, **recall falls to 0.708** — 229 of 785 malicious messages missed.
+Precision holds at 1.000, so the model fails by staying silent rather than by
+crying wolf. For a scam filter that is the better failure mode, but note the
+test set is 88% malicious, so precision at this prevalence is easy.
+
+**What the 229 misses actually are** matters more than the number. Reading
+them, they are overwhelmingly Indian commercial and financial SMS — Noida
+real-estate listings priced in PSF, PayTM KYC suspension scams, FASTag
+payment notices, "Rs 5000" offers, Tata Safari lucky draws. Only 36% contain
+one of the 21 augmentation artifact tokens. A model trained on 2005–2012 UK
+spam (`call 0906…`, `txt`, `£1000 prize`) simply has no vocabulary for them.
+
+So 0.829 is not measuring brittleness to word substitution. It is measuring
+**geography and era shift**, which is precisely the failure that matters for
+deployment in Australia in 2026 — and precisely why a local evaluation set is
+the next item on the roadmap rather than a nice-to-have.
+
+Ham false positives are 0/72 on Mendeley ham and 7/900 on UCI ham. Too few
+either way to conclude the model did or did not learn corpus style.
+
+Full numbers: [`reports/baseline.md`](reports/baseline.md)
+
+## On-device: the linear model ships, not the transformer
+
+`scripts/export_linear_model.py` writes the fitted vocabulary, idf,
+coefficients and vectorizer params to JSON, and `ios/SmishGuardCore` is a Swift
+package that reimplements scoring exactly.
+
+| | linear baseline | MiniLM (Core ML) |
+|---|---|---|
+| size | **1.36 MB** JSON (23,034 features) | 45.2 MB `.mlpackage` |
+| parity with training | max \|Δp\| **5.55e-16** over 9,130 rows, **0** label disagreements | 6.17e-05 max logit diff |
+
+The linear model wins for a Message Filter extension: coremltools cannot
+convert a `TfidfVectorizer` at all, and an extension is a short-lived,
+memory-constrained process where 45 MB is a real risk.
+
+Reimplementing sklearn's analyzer in Swift is the part that is easy to get
+quietly wrong. Each trap below is covered by a fixture generated from
+sklearn's own `build_analyzer()`:
+
+- **lowercase happens before accent stripping** — reversing it changes `CAFÉ`
+- **iterate unicode scalars, not `Character`s** — Swift Characters are grapheme
+  clusters; Python iterates code points
+- **`strip_accents="unicode"`** is NFKD then dropping scalars with non-zero
+  *canonical combining class* — not the same as general category `Mn`
+- **`\w` is `isalnum() or "_"`** — ICU's `\w` disagrees, so the predicate is
+  hand-rolled against Unicode general categories
+- **`\b\w\w+\b` drops length-1 tokens** — `u` and `½` both vanish
+
+`LinearModel` refuses to load an export whose params differ from what it
+implements, rather than scoring differently in silence.
+
+### What it does on Australian scams
+
+A probe of 10 hand-written 2026 AU messages (`AustralianProbeTests`) gets 10/10
+at the shipped threshold — but the margins are the story, not the score:
+
+| message | p(malicious) |
+|---|---:|
+| Linkt toll scam | 0.503 |
+| myGov suspension scam | 0.573 |
+| AusPost parcel scam | 0.741 |
+| **benign** Australia Post tracking | 0.442 |
+| **benign** medical appointment | 0.449 |
+
+Scams land between 0.50 and 0.78; legitimate transactional SMS reach 0.449. On
+these probes the top drivers are `com`, `your`, `to`, `you have` — register
+words, not scam semantics. The toll scam clears the line by 0.003. Nudge the
+wording and it flips.
+
+This is what the 0.829 transfer number feels like in practice, and it is the
+concrete argument for a modern Australian training set.
+
+### Choosing the threshold
+
+A filter that *hides* messages has asymmetric costs, so the obvious move is to
+raise the bar above 0.5. The data says don't ([`reports/threshold.md`](reports/threshold.md)):
+
+| threshold | in-dist. ham FP | in-dist. recall | transfer ham FP | transfer recall |
+|---|---:|---:|---:|---:|
+| **0.50** | 7/972 | 0.924 | **0/109** | **0.708** |
+| 0.60 | 2/972 | 0.907 | 0/109 | 0.646 |
+| 0.70 | 1/972 | 0.882 | 0/109 | 0.549 |
+
+On cross-corpus transfer there are already **zero** ham false positives at 0.50,
+so raising the threshold buys no precision there and costs 125 more missed
+scams. In-distribution it trades 6 fewer false positives for 37 more misses.
+The shipped default is therefore **0.50**, defined once in
+`LinearModel.defaultThreshold` and used by the scorer, the extension and the
+probes, so the number in this README is always the number that ships.
+
+This is a product decision as much as a statistical one — if hiding a single
+legitimate OTP is unacceptable, 0.60 is defensible. It is one constant.
+
+## Core ML path (transformer, for later)
+
+`scripts/coreml_smoke.py` converts a MiniLM-sized classifier (22.7M params) to
+Core ML, checks numerical parity, and benchmarks it:
+
+| | |
+|---|---|
+| Core ML package | 45.2 MB (fp16, ML Program, iOS 17 target) |
+| PyTorch ↔ Core ML max logit difference | 6.17e-05 over 5 probes |
+| Latency | p50 0.82 ms, p95 1.18 ms — **measured on the dev Mac, not an iPhone** |
+
+Run on day 1 deliberately, and it earned its place: coremltools 9.0 cannot
+convert a traced BERT under NumPy 2.x, raising `TypeError: only 0-dimensional
+arrays can be converted to Python scalars` from `mil/frontend/torch/ops.py`
+because NumPy 2 removed implicit size-1-array→scalar conversion. Pinning
+`numpy<2` fixes it, which forces `pandas 2.2.*` (pandas 3.x will not import
+under NumPy 1). Full rationale is commented in `pyproject.toml`; exact working
+versions are in `requirements-lock.txt`.
+
+The linear baseline cannot be exported the easy way — coremltools rejects
+`TfidfVectorizer` ("Transformer 'TfidfVectorizer()' not supported"), so shipping
+it means exporting vocabulary, idf and coefficients as JSON and scoring in
+Swift.
+
+## Limitations
+
+This is **SMS spam detection on legacy corpora**, not modern smishing
+detection. Calling it the latter would overstate it. Missing:
+
+- **Modern attack patterns (2024–2026):** parcel-delivery lures, toll-road and
+  infringement scams, bank impersonation, MFA-fatigue texts.
+- **Benign transactional SMS containing URLs** — OTPs, delivery notifications.
+  This is the hard negative class a deployed filter must not flag, and neither
+  corpus has it: ham here contains a URL only 0.3% of the time, which makes the
+  task easier than reality.
+- **Realistic base rates.** Mendeley is balanced 1:1:1; real smishing is rare.
+
+Sources checked and *not* auto-fetchable as of 2026-12-01: `smishtank.com/dataset`
+→ HTTP 404, and the IMC 2025 "Fishing for Smishing" repo → 404/private. The
+Mendeley licence has not been verified — check the landing page before reuse.
+
+## Layout
+
+```
+src/smishguard/
+  data.py      loaders, URL/number masking, template keys, dedup
+  near_dup.py  char-ngram similarity, union-find paraphrase families
+  split.py     grouped + source-held-out splits, measured leak report
+  model.py     the pipeline definition shared by evaluation and export
+ios/
+  SmishGuardCore/          Swift package: analyzer + scorer + parity tests
+  MessageFilterExtension/  ILMessageFilterExtension handler
+  README.md                Xcode wiring and device-testing steps
+scripts/
+  download_data.py        fetch corpora into data/raw/<source>/
+  audit_sources.py     -> reports/source_audit.md
+  detect_augmentation.py -> reports/augmentation_artifacts.md
+  run_baseline.py      -> reports/baseline.md
+  coreml_smoke.py      -> models/smoke_minilm.mlpackage
+```
+
+Raw data is gitignored: licences may forbid redistribution, so the repo ships
+the download script rather than the corpora.
+
+## Reproducing
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install -e ".[deep,dev]"
+python -I scripts/download_data.py
+python -I scripts/audit_sources.py
+python -I scripts/detect_augmentation.py
+python -I scripts/run_baseline.py     # ~40s on M6: semantic grouping is O(n^2) sparse
+python -I scripts/coreml_smoke.py
+python -I scripts/export_linear_model.py      # writes artifacts/ (gitignored)
+cd ios/SmishGuardCore && swift test            # parity against scikit-learn
+```
+
+## Roadmap
+
+- [x] Provenance audit of public corpora
+- [x] Semantic near-duplicate detection and leakage-resistant splitting
+- [x] TF-IDF + LR baseline with deletion ablations and honest transfer estimate
+- [x] Core ML conversion, numerical parity, latency on dev Mac
+- [ ] Modern evaluation set (hand-curated, redacted, held-out test only)
+- [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
+- [ ] Transformer fine-tune, compared on F1 / latency / size
+- [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
+- [x] `ILMessageFilterExtension` handler written and typechecked against the iOS 27.2 SDK
+- [ ] Xcode app + extension targets, run on a physical iPhone
+- [ ] iPhone latency and extension memory headroom
+
+## Be ready to explain
+
+Four things in this repo will draw questions in an interview. Rerun the scripts
+and read the reports before you need to answer:
+
+1. **Why group on paraphrase families rather than do a random split?** Because
+   51.8% of test rows had a near-duplicate in train. Random splitting measured
+   memorisation.
+2. **Why 0.70 as the similarity threshold?** Chosen by reading pairs on either
+   side: at 0.70 every sampled pair is the same message, at 0.60 unrelated
+   short texts start merging.
+3. **Why delete spans instead of substituting `<URL>`/`<NUM>`?** Because TF-IDF
+   tokenises the placeholder to `url`/`num`, so substitution hands the model
+   back the shortcut as a clean boolean — the "ablated" models scored *higher*.
+4. **How do you know the Swift model matches the Python one?** Not by
+   eyeballing it — `swift test` scores all 9,130 corpus rows through both and
+   asserts max |Δp| < 1e-9. It currently reads 5.55e-16.
+5. **Why quote 0.829 and not 0.956?** They answer different questions:
+   in-distribution versus transfer to messages unlike the training data. The
+   second is the one a deployed filter lives or dies by.
