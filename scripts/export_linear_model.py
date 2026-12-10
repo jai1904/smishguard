@@ -14,6 +14,7 @@ raw corpus text the repo does not redistribute):
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -26,6 +27,15 @@ from smishguard.data import dedup, load_all  # noqa: E402
 from smishguard.model import VECTORIZER_PARAMS, build  # noqa: E402
 
 OUT = ROOT / "artifacts"
+
+# Xcode copies resources into each target rather than referencing them, so the
+# bundled model is a separate file from the one the parity tests check. Keeping
+# them in sync here removes the drift: re-exporting refreshes what actually
+# ships. These are gitignored - artifacts/model.json is the source of truth.
+BUNDLE_COPIES = [
+    ROOT / "ios" / "SmishGuardApp" / "SmishGuardApp" / "model.json",
+    ROOT / "ios" / "SmishGuardApp" / "MessageFilter" / "model.json",
+]
 
 # Edge cases chosen to break a naive Swift reimplementation. Each targets a
 # specific divergence between Python's and Swift's text handling.
@@ -83,6 +93,15 @@ def main() -> int:
     (OUT / "model.json").write_text(json.dumps(model))
     size_mb = (OUT / "model.json").stat().st_size / 1e6
     print(f"model.json         {len(vocab):,} features, {size_mb:.2f} MB")
+
+    synced = 0
+    for dest in BUNDLE_COPIES:
+        if dest.parent.exists():
+            shutil.copyfile(OUT / "model.json", dest)
+            synced += 1
+            print(f"  synced -> {dest.relative_to(ROOT)}")
+    if synced == 0:
+        print("  (no Xcode targets found yet; nothing to sync)")
 
     analyzer = vec.build_analyzer()
     tokens = {s: analyzer(s) for s in PARITY_STRINGS}

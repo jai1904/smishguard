@@ -1,3 +1,10 @@
+//
+//  MessageFilterExtension.swift
+//  MessageFilter
+//
+//  Created by Jai Padmakar Telang on 10/12/2026.
+//
+
 import IdentityLookup
 import SmishGuardCore
 import os
@@ -35,6 +42,30 @@ final class MessageFilterExtension: ILMessageFilterExtension {
     /// 0.5) while cutting recall from 0.708 to 0.549.
     private static let junkThreshold = LinearModel.defaultThreshold
 }
+
+// MARK: - Capabilities
+
+extension MessageFilterExtension: ILMessageFilterCapabilitiesQueryHandling {
+
+    /// Declares which Transactional/Promotional SUB-categories this filter can
+    /// produce. We deliberately declare none.
+    ///
+    /// `ILMessageFilterCapabilitiesQueryResponse` carries only
+    /// `transactionalSubActions` and `promotionalSubActions`. This filter
+    /// answers `.junk` or `.none`, which are top-level actions and not
+    /// sub-actions, so an empty response is the accurate answer rather than a
+    /// stub. Sorting scams into "Offers" or "Finance" would be claiming a
+    /// taxonomy the model was never trained to produce.
+    func handle(
+        _ capabilitiesQueryRequest: ILMessageFilterCapabilitiesQueryRequest,
+        context: ILMessageFilterExtensionContext,
+        completion: @escaping (ILMessageFilterCapabilitiesQueryResponse) -> Void
+    ) {
+        completion(ILMessageFilterCapabilitiesQueryResponse())
+    }
+}
+
+// MARK: - Classification
 
 extension MessageFilterExtension: ILMessageFilterQueryHandling {
 

@@ -33,3 +33,8 @@ xcuserdata/
 *.xcuserstate
 *.xcworkspace/xcuserdata/
 .swiftpm/
+
+# model.json copies that Xcode made inside the targets. Derived from
+# artifacts/model.json; scripts/export_linear_model.py refreshes them.
+ios/SmishGuardApp/SmishGuardApp/model.json
+ios/SmishGuardApp/MessageFilter/model.json

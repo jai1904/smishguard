@@ -1,10 +1,18 @@
 # iOS layer
 
 ```
-SmishGuardCore/            Swift package: analyzer + scorer + tests (no UI, no iOS deps)
-MessageFilterExtension/    ILMessageFilterExtension handler
-SmishGuardApp/             host app (you create this in Xcode)
+SmishGuardCore/                        Swift package: analyzer + scorer + tests
+SmishGuardApp/
+  SmishGuardApp.xcodeproj              app + extension targets
+  SmishGuardApp/ContentView.swift      paste-a-message demo screen
+  MessageFilter/                       the extension target
+    MessageFilterExtension.swift       the handler
+    Info.plist
 ```
+
+The handler lives **only** inside the extension target. An earlier reference
+copy at `ios/MessageFilterExtension/` was deleted: two copies of a file where
+one is built and one is not is exactly how they drift apart.
 
 ## Why a Swift package, and why it is tested on macOS
 
@@ -42,8 +50,19 @@ what it implements, rather than scoring differently in silence.
 
 1. **Create the app.** Xcode → New Project → iOS App, name `SmishGuardApp`,
    save into `ios/`.
-2. **Add the extension.** File → New → Target → **Message Filter Extension**.
-   Replace its generated handler with `MessageFilterExtension/MessageFilterExtension.swift`.
+2. **Add the extension.** File → New → Target → **Message Filter Extension**,
+   Product Name `MessageFilter`. The handler is already written into
+   `SmishGuardApp/MessageFilter/MessageFilterExtension.swift`.
+
+   Two things the template gets wrong for this project, both already fixed:
+   - It plants `ILMessageFilterExtensionNetworkURL` pointing at
+     `example-sms-filter-application.com` in Info.plist. That declares a server
+     to defer messages to. This filter is offline by design, so the key is
+     removed — leaving it would contradict the privacy claim.
+   - It stubs `ILMessageFilterCapabilitiesQueryHandling` with TODO sub-actions.
+     Ours conforms but returns an empty response: that struct carries only
+     *transactional* and *promotional* sub-actions, and this filter emits
+     `.junk`, which is neither.
 3. **Add the package.** File → Add Package Dependencies → Add Local →
    select `ios/SmishGuardCore`. Add it to **both** targets.
 4. **Bundle the model.** Drag `artifacts/model.json` into the **extension**
