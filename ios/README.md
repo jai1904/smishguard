@@ -85,7 +85,20 @@ spelling compiles fine as an unrelated method and simply never gets called.
 - Settings → Messages → Unknown & Spam → enable **SmishGuardApp**.
   Only one filter can be active at a time.
 - The extension is invoked **only** for SMS/MMS from senders **not in your
-  Contacts**, and never for iMessage. You need a second phone to test it.
+  Contacts**, and **never for iMessage**. Both conditions bite:
+  - If the sender is saved in Contacts, iOS delivers directly and the
+    extension never runs. Delete the contact first, or have them text
+    from a number you have not saved.
+  - If the sender has an iPhone the message goes as iMessage (blue) and
+    the filter never sees it. The sender needs to be on Android, or to
+    turn iMessage off, so it arrives as SMS (green).
+  A friend who meets both conditions is enough; a second phone of your
+  own is not required.
+- A flagged message does not arrive silently: it lands under
+  **Messages → Filters → Junk**, not in the main list. Check there, and
+  confirm the verdict in Console.app — select the iPhone, then filter on
+  subsystem `com.smishguard.filter` (category `classify`). The handler
+  logs `action=junk` or `action=none` once per message.
 - The Simulator cannot deliver SMS to the filter. For demo video purposes,
   build a "paste a message" screen in the host app — that exercises the same
   `LinearModel` code path and runs anywhere.
