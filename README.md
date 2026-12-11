@@ -245,7 +245,8 @@ arrays can be converted to Python scalars` from `mil/frontend/torch/ops.py`
 because NumPy 2 removed implicit size-1-array→scalar conversion. Pinning
 `numpy<2` fixes it, which forces `pandas 2.2.*` (pandas 3.x will not import
 under NumPy 1). Full rationale is commented in `pyproject.toml`; exact working
-versions are in `requirements-lock.txt`.
+versions are in `requirements-lock.txt`, which pins third-party packages
+only — install the project itself with `uv pip install -e ".[deep,dev]"`.
 
 The linear baseline cannot be exported the easy way — coremltools rejects
 `TfidfVectorizer` ("Transformer 'TfidfVectorizer()' not supported"), so shipping
@@ -279,7 +280,8 @@ src/smishguard/
   model.py     the pipeline definition shared by evaluation and export
 ios/
   SmishGuardCore/          Swift package: analyzer + scorer + parity tests
-  MessageFilterExtension/  ILMessageFilterExtension handler
+  SmishGuardApp/           Xcode project: host app + MessageFilter
+                           (ILMessageFilterExtension) target
   README.md                Xcode wiring and device-testing steps
 scripts/
   download_data.py        fetch corpora into data/raw/<source>/
