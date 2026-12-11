@@ -324,8 +324,8 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
 - [x] Xcode app + extension targets, signed with a free Personal Team and running on a physical iPhone (iOS 27.2.1)
 - [x] Filter registration confirmed on device (Settings → Messages →
       Unknown & Spam lists the app)
-- [ ] On-device parity check — benign probe reads 0.449 on device, exactly
-      matching the host; toll probe reading still to be re-confirmed
+- [x] On-device parity check — the toll probe reads 0.503 and the benign
+      probe 0.449 on the iPhone, both exactly matching the host scorer
 - [ ] Real-SMS test — viable via a friend, but only from a sender not in
       Contacts *and* arriving as SMS, never iMessage (see `ios/README.md`)
 - [ ] iPhone latency and extension memory headroom
