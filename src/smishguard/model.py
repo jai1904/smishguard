@@ -14,9 +14,11 @@ from sklearn.pipeline import Pipeline
 
 SEED = 42
 
-# Any change here must be mirrored in ios/SmishGuardCore/Sources/.../Vectorizer.swift.
-# The exporter writes these params into model.json and the Swift loader refuses
-# to run if they disagree with what it implements.
+# Any change here must be mirrored in the Swift port under
+# ios/SmishGuardCore/Sources/SmishGuardCore/: Analyzer.swift implements the
+# tokenisation, n-gramming and accent stripping, LinearModel.swift the scoring.
+# The exporter writes these params into model.json and LinearModel.swift refuses
+# to load a model whose params disagree with what it implements.
 VECTORIZER_PARAMS = dict(
     sublinear_tf=True,
     ngram_range=(1, 2),
