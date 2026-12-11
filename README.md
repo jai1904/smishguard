@@ -121,17 +121,34 @@ Precision holds at 1.000, so the model fails by staying silent rather than by
 crying wolf. For a scam filter that is the better failure mode, but note the
 test set is 88% malicious, so precision at this prevalence is easy.
 
-**What the 229 misses actually are** matters more than the number. Reading
-them, they are overwhelmingly Indian commercial and financial SMS — Noida
-real-estate listings priced in PSF, PayTM KYC suspension scams, FASTag
-payment notices, "Rs 5000" offers, Tata Safari lucky draws. Only 36% contain
-one of the 21 augmentation artifact tokens. A model trained on 2005–2012 UK
-spam (`call 0906…`, `txt`, `£1000 prize`) simply has no vocabulary for them.
+**What the 229 misses actually are** matters more than the number.
+`scripts/analyse_misses.py` tags each one and reports the miss rate per group
+([`reports/transfer_misses.md`](reports/transfer_misses.md)):
 
-So 0.829 is not measuring brittleness to word substitution. It is measuring
-**geography and era shift**, which is precisely the failure that matters for
-deployment in Australia in 2026 — and precisely why a local evaluation set is
-the next item on the roadmap rather than a nice-to-have.
+| group | n malicious | miss rate |
+|---|---:|---:|
+| carries an augmentation artifact token | 405 | **0.205** |
+| Indian-context markers | 178 | **0.371** |
+| neither | 202 | **0.396** |
+
+Messages carrying a thesaurus artifact are the ones the model gets *right* most
+often — about half the miss rate of everything else. That is not robustness; it
+is more evidence the model learned the generator's fingerprint. Where the
+fingerprint is present, the job is easy. **Adversarial paraphrase training would
+target the part that already works.**
+
+The failures are concentrated in messages without that fingerprint, and their
+visible content is Indian commercial and financial SMS — Noida real-estate
+priced in PSF, PayTM KYC suspensions, FASTag notices, Tata Safari lucky draws —
+which 2005–2012 UK spam (`call 0906…`, `txt`, `£1000 prize`) has no vocabulary
+for.
+
+A keyword tagger cannot cleanly separate the two causes, and the `Indian-context`
+figure is a floor: several messages tagged `neither` are plainly from the same
+ecosystem but contain none of the listed keywords. What the data does support is
+that **0.829 is dominated by distribution shift rather than word-substitution
+brittleness** — which is why a local evaluation set is the next roadmap item
+rather than a nice-to-have.
 
 Ham false positives are 0/72 on Mendeley ham and 7/900 on UCI ham. Too few
 either way to conclude the model did or did not learn corpus style.
@@ -269,6 +286,8 @@ scripts/
   audit_sources.py     -> reports/source_audit.md
   detect_augmentation.py -> reports/augmentation_artifacts.md
   run_baseline.py      -> reports/baseline.md
+  threshold_sweep.py   -> reports/threshold.md
+  analyse_misses.py    -> reports/transfer_misses.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
 ```
 
