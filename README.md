@@ -260,10 +260,15 @@ detection. Calling it the latter would overstate it. Missing:
 
 - **Modern attack patterns (2024–2026):** parcel-delivery lures, toll-road and
   infringement scams, bank impersonation, MFA-fatigue texts.
-- **Benign transactional SMS containing URLs** — OTPs, delivery notifications.
-  This is the hard negative class a deployed filter must not flag, and neither
-  corpus has it: ham here contains a URL only 0.3% of the time, which makes the
-  task easier than reality.
+- **Benign transactional SMS** — OTPs, delivery notices, bank alerts. This is
+  the hard negative class a deployed filter must not flag, and neither corpus
+  has it. **This one is now measured, and it is the project's main finding:**
+  against 6,266 real business SMS from a live phone the shipped filter junks
+  **78%** of them, and **49 of 58** hand-checked Australian messages — bank
+  passcodes, myGov codes, parcel notifications. The model's strongest *ham*
+  features are `my`, `me`, `ok`, `da`, `got`, `later`: both corpora oppose
+  personal chat to bulk commercial text, so the boundary it learned is
+  chat-vs-bulk, not legitimate-vs-fraud. See `reports/personal_fp_audit.md`.
 - **Realistic base rates.** Mendeley is balanced 1:1:1; real smishing is rare.
 
 Sources checked and *not* auto-fetchable as of 2026-12-01: `smishtank.com/dataset`
@@ -290,6 +295,8 @@ scripts/
   run_baseline.py      -> reports/baseline.md
   threshold_sweep.py   -> reports/threshold.md
   analyse_misses.py    -> reports/transfer_misses.md
+  extract_personal_sms.py  private phone corpus -> data/raw/ (gitignored)
+  audit_personal_fp.py -> reports/personal_fp_audit.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
 ```
 
@@ -316,7 +323,12 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
 - [x] Semantic near-duplicate detection and leakage-resistant splitting
 - [x] TF-IDF + LR baseline with deletion ablations and honest transfer estimate
 - [x] Core ML conversion, numerical parity, latency on dev Mac
-- [ ] Modern evaluation set (hand-curated, redacted, held-out test only)
+- [x] Modern benign evaluation set — 6,266 real business SMS from a live
+      phone, redacted, gitignored, used as held-out test only
+- [ ] Modern *malicious* evaluation set — still missing; the phone yielded
+      only one scam message
+- [ ] Retrain with benign transactional SMS in the training data, which is
+      what the false-positive audit says the model actually needs
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
 - [ ] Transformer fine-tune, compared on F1 / latency / size
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
@@ -347,6 +359,11 @@ and read the reports before you need to answer:
 4. **How do you know the Swift model matches the Python one?** Not by
    eyeballing it — `swift test` scores all 9,130 corpus rows through both and
    asserts max |Δp| < 1e-9. It currently reads 5.55e-16.
-5. **Why quote 0.829 and not 0.956?** They answer different questions:
+5. **Your precision is 1.000 — so it never false-alarms?** No, and this is the
+   most important thing in the repo. That number is an artifact of the corpora.
+   On 6,266 real messages from a live phone the same model flags 78%, including
+   49 of 58 hand-checked Australian bank, government and delivery texts. Corpus
+   ham is person-to-person chat, so the model learned "not chat" = "fraud".
+6. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.
