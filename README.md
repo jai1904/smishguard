@@ -300,7 +300,9 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
 - [ ] Transformer fine-tune, compared on F1 / latency / size
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
 - [x] `ILMessageFilterExtension` handler written and typechecked against the iOS 27.2 SDK
-- [ ] Xcode app + extension targets, run on a physical iPhone
+- [x] Xcode app + extension targets, signed with a free Personal Team and running on a physical iPhone (iOS 27.2.1)
+- [ ] On-device parity check and filter registration in Settings
+- [ ] Real-SMS test (needs a second number)
 - [ ] iPhone latency and extension memory headroom
 
 ## Be ready to explain
