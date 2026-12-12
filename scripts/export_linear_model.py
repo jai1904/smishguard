@@ -56,6 +56,16 @@ PARITY_STRINGS = [
     "� replacement char",              # U+FFFD appears in the corpus
     "हिन्दी mixed with english",  # Devanagari
     "RS.5000 PSF Noida",                    # Indian-context tokens
+    # Homoglyph evasions taken from real NC State campaigns. These are where the
+    # Swift port is most likely to diverge: NFKD folds mathematical alphanumerics
+    # to ASCII but leaves Cyrillic alone, so Python and Swift must agree on both
+    # halves of that. See reports/adversarial.md.
+    "your deIivery is deIayed",             # capital I for l (84 real messages)
+    "BENDlGO transfer declined",            # lowercase l inside an uppercase run
+    "АuѕРоѕt parcel on hold",               # Cyrillic lookalikes: NFKD must NOT fold
+    "\U0001D5E3\U0001D75E\U0001D41E\U0001D656\U0001D668\U0001D41E use this link",  # math alphanumerics: NFKD MUST fold
+    "\u2C85es\U00010433\u04BBe\u2166u\U0001D5C5",            # Coptic/Deseret/Roman-numeral mix
+    "de\u200blivery on ho\u200cld",          # zero-width joiner/non-joiner
 ]
 
 

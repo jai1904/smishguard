@@ -287,6 +287,11 @@ src/smishguard/
   split.py     grouped + source-held-out splits, measured leak report
   model.py     the pipeline definition shared by evaluation and export
   urlfeat.py   offline structural URL features (brand-domain verification)
+  sender.py    sender-format classification + the ACMA-register rule
+  shipped.py   scores through artifacts/model.json, the on-device weights
+  adversarial.py  perturbation operators, each one observed in the corpus
+tests/
+  test_shipped.py          pins shipped.py to values from the Swift suite
 ios/
   SmishGuardCore/          Swift package: analyzer + scorer + parity tests
   SmishGuardApp/           Xcode project: host app + MessageFilter
@@ -305,6 +310,7 @@ scripts/
   audit_ncsu.py        -> reports/ncsu_audit.md
   audit_sender.py      -> reports/sender.md
   build_au_eval.py     -> reports/au_eval.md + data/eval/au_campaigns.json
+  adversarial_harness.py -> reports/adversarial.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
 ```
 
@@ -405,7 +411,27 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       naming no Australian institution at all
 - [ ] Australian benign data in *training*. 58 hand-checked messages is
       enough to measure the failure, not to fix it
-- [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
+- [x] **Adversarial harness** (`reports/adversarial.md`,
+      `src/smishguard/adversarial.py`). Every operator is a mutation *observed
+      in the corpus, at the intensity observed there* — the median real
+      homoglyph message substitutes one word, so a mutate-everything operator
+      would measure an attack nobody mounts. At median intensity the models
+      hold: worst case 91.1% → **90.7%**. At the observed maximum (the Truist
+      shape, every prose word) the shipped model drops to **85.5%**. Three
+      findings matter more than those numbers. (1) `confusable_word` catches
+      100% of the 84 ASCII capital-I messages and **0% of the 10,819
+      cross-script ones** — a class 129× larger that the English filter also
+      discards entirely, so the model has never seen the commonest evasion in
+      its own corpus. (2) `StructuralOverride` (arm E, unshipped) can be made
+      to **clear** a scam: name a brand, link only to its genuine domain, put
+      the payload in a phone number. Arm D scores it 0.834, arm E **0.000** —
+      the override creates the miss. (3) Attackers' `route:N` junk tag
+      *raises* recall, because it only ever appears in phishing, and
+      whitespace padding does nothing at all. Six Unicode shapes added to the
+      Swift parity fixture; `Analyzer.swift` matches sklearn on all of them
+- [ ] Paraphrase robustness, which this harness leaves out: the only
+      paraphrase evidence available is Mendeley's thesaurus augmentation,
+      which is how that dataset was built rather than how attackers behave
 - [ ] Transformer fine-tune, compared on F1 / latency / size
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
 - [x] `ILMessageFilterExtension` handler written and typechecked against the iOS 27.2 SDK
@@ -519,6 +545,24 @@ and read the reports before you need to answer:
     decided by the same brand list that drives the URL features, so it
     measures brand impersonation and says nothing about "Hi Mum" scams or
     generic toll texts.
-14. **Why quote 0.829 and not 0.956?** They answer different questions:
+14. **How robust is it to someone trying to evade it?** Measured, and only
+    with mutations real attackers were seen using, at the intensity they used
+    them — the median homoglyph message in the corpus substitutes exactly one
+    word, so an operator that mutated every word would be theatre. At that
+    intensity the models barely move (91.1% → 90.7% worst case); at the
+    observed maximum the shipped model drops to 85.5%. The mechanism is that a
+    substituted character makes the whole token unknown to the vectoriser, and
+    an all-unknown message scores the intercept alone, p = 0.1837. Three things
+    I didn't expect. The homoglyph feature catches 100% of one shape and 0% of
+    a class 129× bigger, which the preprocessing *also* throws away — so the
+    model has never seen the commonest evasion in its own data. The
+    structural-override design can be turned into a bypass: brand named,
+    genuine brand link, payload in a phone number, and arm E forces p to 0.000
+    where arm D says 0.834. And the attackers' own `route:N` obfuscation tag
+    *helps* detection, because it appears only in phishing. I also caught
+    myself overstating fragility — my first operator homoglyphed the URL too,
+    which no attacker can do since the link must resolve, and that alone
+    accounted for arm D "collapsing" to 74.8%.
+15. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.

@@ -32,11 +32,11 @@ from smishguard.data import dedup, load_all, normalise  # noqa: E402
 from smishguard.model import StructuralOverride, build, build_with_url_features  # noqa: E402
 from smishguard.near_dup import max_neighbour_similarity  # noqa: E402
 from smishguard.sender import brands_claimed, sender_kind  # noqa: E402
+from smishguard.shipped import score_shipped  # noqa: E402
 from smishguard.urlfeat import AU_BRANDS, BRANDS, NON_AU_BRANDS  # noqa: E402
 from smishguard.split import add_semantic_groups, grouped_split  # noqa: E402
 
 OUT = ROOT / "reports/au_eval.md"
-ARTIFACT = ROOT / "artifacts/model.json"
 MANIFEST = ROOT / "data/eval/au_campaigns.json"
 POS, SEED, THR = rx.POS, rx.SEED, rx.THR
 
@@ -46,44 +46,6 @@ POS, SEED, THR = rx.POS, rx.SEED, rx.THR
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 LONGNUM_RE = re.compile(r"\d{4,}")
 MONEY_RE = re.compile(r"(?<=[\s])(?:rs\.?|inr|aud|usd|\$)\s?[\d,]+(?:\.\d+)?", re.I)
-
-
-def score_shipped(texts) -> np.ndarray:
-    """Score through `artifacts/model.json` - the weights actually on the phone.
-
-    Arm A is the shipped *recipe* refit on an 80% split, which is not the same
-    model: it disagrees with the artifact on one probe. The artifact was trained
-    on UCI + Mendeley only and has never seen NC State, so these campaigns are
-    genuinely held out for it. `swift test` already asserts this file and the
-    sklearn pipeline agree to 1e-9, so one implementation stands for both.
-    """
-    from sklearn.feature_extraction.text import TfidfVectorizer
-
-    from smishguard.model import VECTORIZER_PARAMS
-    m = json.loads(ARTIFACT.read_text())
-    vocab, idf = m["vocabulary"], np.asarray(m["idf"])
-    coef, b = np.asarray(m["coef"]).ravel(), m["intercept"]
-    if isinstance(b, (list, tuple, np.ndarray)):
-        b = float(np.ravel(b)[0])
-    analyze = TfidfVectorizer(**VECTORIZER_PARAMS).build_analyzer()
-    out = np.zeros(len(texts), dtype=float)
-    for i, t in enumerate(texts):
-        counts: dict[int, float] = {}
-        for tok in analyze(t):
-            j = vocab.get(tok)
-            if j is not None:
-                counts[j] = counts.get(j, 0.0) + 1.0
-        if not counts:
-            out[i] = 1.0 / (1.0 + math.exp(-b))
-            continue
-        idxs = np.fromiter(counts.keys(), dtype=int)
-        tf = 1.0 + np.log(np.fromiter(counts.values(), dtype=float))  # sublinear_tf
-        v = tf * idf[idxs]
-        nrm = np.linalg.norm(v)
-        if nrm:
-            v = v / nrm
-        out[i] = 1.0 / (1.0 + math.exp(-(float(v @ coef[idxs]) + b)))
-    return out
 
 
 def mcnemar(a: np.ndarray, b: np.ndarray) -> tuple[int, int, float]:
