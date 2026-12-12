@@ -21,6 +21,7 @@ families and attacker campaign-mutations cannot straddle it.
 | A. corpus only (shipped) | 7,269 | 0.956 | 64.7% | 81.0% | 88.3% | 9/10 |
 | B. + real benign SMS | 11,465 | 0.939 | 0.7% | 6.9% | 6.3% | 4/10 |
 | C. + benign + modern malicious | 14,128 | 0.952 | 1.9% | 51.7% | 97.4% | 9/10 |
+| D. C + structural URL features | 14,128 | 0.945 | 1.9% | 41.4% | 97.6% | 9/10 |
 
 `FP` columns are the share wrongly flagged, lower is better. `recall
 modern` is the share of held-out real phishing campaigns caught, higher
@@ -28,18 +29,18 @@ is better.
 
 ## AU probe, arm by arm
 
-| probe | truth | A | B | C |
-|---|---|---:|---:|---:|
-| toll scam | scam | 0.577 | **0.172** | 0.644 |
-| parcel scam | scam | 0.720 | **0.293** | 0.957 |
-| ATO scam | scam | 0.636 | **0.224** | **0.479** |
-| bank scam | scam | 0.688 | **0.360** | 0.962 |
-| MFA fatigue | scam | 0.589 | **0.167** | 0.793 |
-| myGov scam | scam | **0.458** | **0.113** | 0.917 |
-| benign OTP | ham | 0.369 | 0.022 | 0.043 |
-| benign parcel | ham | 0.433 | 0.034 | 0.388 |
-| benign booking | ham | 0.405 | 0.092 | 0.421 |
-| benign personal | ham | 0.104 | 0.038 | 0.081 |
+| probe | truth | A | B | C | D |
+|---|---|---:|---:|---:|---:|
+| toll scam | scam | 0.577 | **0.172** | 0.644 | 0.998 |
+| parcel scam | scam | 0.720 | **0.293** | 0.957 | 1.000 |
+| ATO scam | scam | 0.636 | **0.224** | **0.479** | **0.270** |
+| bank scam | scam | 0.688 | **0.360** | 0.962 | 1.000 |
+| MFA fatigue | scam | 0.589 | **0.167** | 0.793 | 0.651 |
+| myGov scam | scam | **0.458** | **0.113** | 0.917 | 0.999 |
+| benign OTP | ham | 0.369 | 0.022 | 0.043 | 0.030 |
+| benign parcel | ham | 0.433 | 0.034 | 0.388 | 0.183 |
+| benign booking | ham | 0.405 | 0.092 | 0.421 | 0.422 |
+| benign personal | ham | 0.104 | 0.038 | 0.081 | 0.058 |
 
 Bold marks a wrong answer.
 
@@ -49,10 +50,10 @@ Arm C flags 1.9% of held-out real benign SMS but **51.7%** of the
 hand-verified Australian messages. The two sets differ in two ways that
 both matter.
 
-| | arm A | arm B | arm C |
-|---|---:|---:|---:|
-| one-time code / verification (32) | 72% | 0% | 22% |
-| other legitimate (26) | 92% | 15% | 88% |
+| | arm A | arm B | arm C | arm D |
+|---|---:|---:|---:|---:|
+| one-time code / verification (32) | 72% | 0% | 22% | 19% |
+| other legitimate (26) | 92% | 15% | 88% | 69% |
 
 The split is not where it was expected. Arm C largely **fixed**
 verification messages (72% -> 22%): one-time codes have a narrow,
@@ -79,8 +80,49 @@ in-distribution
 and flattering; **51.7% is the out-of-distribution number**, and it is the
 one that predicts deployment in Sydney.
 
-So arm C is the best of the three and still not shippable. The remaining
-error is concentrated in one identifiable place rather than spread
-everywhere, which is progress: the next move is sender and URL features,
-not more text.
+## Arm D: structural URL features
+
+`smishguard.urlfeat` adds 11 features read from the link structure
+alone - shortener, subdomain depth, hyphens and digits in the registered
+domain, raw-IP host, homoglyph words, and the two that matter:
+`brand_mismatch` (a brand is named but no URL is registered to it) and
+`brand_verified` (a brand is named *and* a domain registered to it is
+present). Everything is computable offline from the public suffix list,
+because the extension never touches the network.
+
+It helps, and not enough: false positives on the Australian set fall
+**51.7% -> 41.4%** with recall holding at 97.6%.
+
+Breaking down the messages it still gets wrong says why:
+
+| of the 24 still flagged | n | |
+|---|---:|---|
+| no URL at all | 6 | URL features structurally cannot help |
+| carries `brand_verified=1` | 10 | **the exonerating evidence is present and ignored** |
+| has a URL, brand unrecognised | 8 | allowlist coverage |
+
+The middle row is the finding. In 10 cases the model can see that the
+link is registered to the brand the message names, and flags it anyway.
+One binary feature is simply outvoted by ~23,000 TF-IDF dimensions: a
+concatenated feature union lets the text overrule the structure.
+
+That is an architecture problem, not a feature problem. Adding more
+structural signals to the same union will keep being outvoted. The
+options are to weight the blocks explicitly, to gate the text model
+behind a structural rule, or to treat brand-domain verification as a
+hard override rather than a vote.
+
+## Where this leaves it
+
+Four arms, and none shippable in Australia:
+
+- **A** catches modern phishing but junks 81% of real Australian messages
+- **B** stops the false alarms and catches almost nothing
+- **C** does both well except on the Australian set, at 51.7%
+- **D** brings that to 41.4%, still an order of magnitude too high
+
+Two things would move it. Structural evidence has to be able to overrule
+the text rather than vote against it. And the Australian benign
+distribution needs representation in training: 58 hand-checked messages
+is enough to measure a failure, not to fix one.
 

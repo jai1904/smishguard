@@ -8,9 +8,11 @@ deduplicated data.
 """
 from __future__ import annotations
 
+import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import Pipeline
+from sklearn.pipeline import FeatureUnion, Pipeline
+from sklearn.preprocessing import FunctionTransformer
 
 SEED = 42
 
@@ -31,6 +33,29 @@ VECTORIZER_PARAMS = dict(
 def build() -> Pipeline:
     return Pipeline([
         ("tfidf", TfidfVectorizer(**VECTORIZER_PARAMS)),
+        ("clf", LogisticRegression(
+            max_iter=2000, class_weight="balanced", C=4.0, random_state=SEED
+        )),
+    ])
+
+
+def _url_block(texts):
+    from .urlfeat import matrix
+    return np.asarray(matrix(list(texts)), dtype=float)
+
+
+def build_with_url_features() -> Pipeline:
+    """The same text model plus structural URL features.
+
+    NOT the shipped configuration. The Swift port implements TF-IDF only, and
+    `smishguard.urlfeat` depends on a public suffix list that would have to be
+    ported before this could ship. Experimental, measured in reports/retrain.md.
+    """
+    return Pipeline([
+        ("feats", FeatureUnion([
+            ("tfidf", TfidfVectorizer(**VECTORIZER_PARAMS)),
+            ("url", FunctionTransformer(_url_block, validate=False)),
+        ])),
         ("clf", LogisticRegression(
             max_iter=2000, class_weight="balanced", C=4.0, random_state=SEED
         )),

@@ -286,6 +286,7 @@ src/smishguard/
   near_dup.py  char-ngram similarity, union-find paraphrase families
   split.py     grouped + source-held-out splits, measured leak report
   model.py     the pipeline definition shared by evaluation and export
+  urlfeat.py   offline structural URL features (brand-domain verification)
 ios/
   SmishGuardCore/          Swift package: analyzer + scorer + parity tests
   SmishGuardApp/           Xcode project: host app + MessageFilter
@@ -344,10 +345,16 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       false positives on real benign SMS **1.9%**, corpus F1 held at 0.952.
       Still not shippable: **51.7%** of the hand-verified Australian messages
       are junked. See `reports/retrain.md`
-- [ ] Sender and URL features. The residual error is concentrated in courier
-      and account notices, where genuine and impersonated text share almost
-      every word — the signal is the sender and the domain, which a bag of
-      words cannot see
+- [x] Structural URL features (`src/smishguard/urlfeat.py`) — brand-domain
+      verification, shorteners, subdomain depth, homoglyphs, all offline.
+      Australian false positives 51.7% → **41.4%**, recall 97.6%. Helps,
+      nowhere near enough
+- [ ] Let structure overrule text. In 10 of the 24 remaining failures the
+      model *can see* the link is registered to the brand named and flags it
+      anyway — one binary feature outvoted by ~23,000 TF-IDF dimensions.
+      This is an architecture problem, not a feature problem
+- [ ] Australian benign data in *training*. 58 hand-checked messages is
+      enough to measure the failure, not to fix it
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
 - [ ] Transformer fine-tune, compared on F1 / latency / size
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
@@ -396,6 +403,13 @@ and read the reports before you need to answer:
    account notices — the flows the phishing impersonates. A real delivery
    notice and a fake one share almost every word. The remaining signal is
    the sender and the domain, not the text.
-8. **Why quote 0.829 and not 0.956?** They answer different questions:
+8. **You added URL features — did that fix it?** Partly: Australian false
+   positives went 51.7% → 41.4%. The interesting part is why it didn't fix
+   more. In 10 of the 24 remaining failures `brand_verified` is set — the
+   model can see the link really is registered to the brand the message
+   names, and flags it regardless. One binary feature loses to ~23,000
+   TF-IDF dimensions in a feature union. More features won't help; the
+   structure has to be able to overrule the text, not vote against it.
+9. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.

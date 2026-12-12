@@ -38,9 +38,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from smishguard.data import dedup, has_url, load_all, normalise  # noqa: E402
-from smishguard.model import build  # noqa: E402
+from smishguard.model import build, build_with_url_features  # noqa: E402
 from smishguard.near_dup import semantic_groups  # noqa: E402
 from smishguard.split import add_semantic_groups, grouped_split  # noqa: E402
+from smishguard.urlfeat import FEATURES as URL_FEATURES, features as url_features, hosts  # noqa: E402
 
 PRIVATE = ROOT / "data" / "raw" / "personal" / "business_sms.jsonl"
 NCSU = ROOT / "data" / "raw" / "ncsu" / "phishing_messages.csv"
@@ -107,8 +108,9 @@ def load_ncsu() -> pd.DataFrame:
     return df
 
 
-def fit_eval(train, name, tests):
-    pipe = build().fit(train["text"], (train["label"] == POS).astype(int))
+def fit_eval(train, name, tests, url_features=False):
+    mk = build_with_url_features if url_features else build
+    pipe = mk().fit(train["text"], (train["label"] == POS).astype(int))
     y = (tests["corpus"]["label"] == POS).astype(int)
     prob = pipe.predict_proba(tests["corpus"]["text"])[:, 1]
     p, r, f1, _ = precision_recall_fscore_support(
@@ -141,12 +143,14 @@ def main() -> int:
     n_tr, n_te = grouped_split(ncsu, test_size=0.2, seed=SEED, group_col="campaign")
 
     tests = {"corpus": c_te, "private": p_te, "au": au, "ncsu": n_te}
+    all3 = pd.concat([c_tr, p_tr, n_tr], ignore_index=True)
     arms = [
-        ("A. corpus only (shipped)", c_tr),
-        ("B. + real benign SMS", pd.concat([c_tr, p_tr], ignore_index=True)),
-        ("C. + benign + modern malicious", pd.concat([c_tr, p_tr, n_tr], ignore_index=True)),
+        ("A. corpus only (shipped)", c_tr, False),
+        ("B. + real benign SMS", pd.concat([c_tr, p_tr], ignore_index=True), False),
+        ("C. + benign + modern malicious", all3, False),
+        ("D. C + structural URL features", all3, True),
     ]
-    res = [fit_eval(tr, nm, tests) for nm, tr in arms]
+    res = [fit_eval(tr, nm, tests, uf) for nm, tr, uf in arms]
 
     L: list[str] = []
     w = L.append
@@ -174,8 +178,8 @@ def main() -> int:
     w("modern` is the share of held-out real phishing campaigns caught, higher")
     w("is better.\n")
     w("## AU probe, arm by arm\n")
-    w("| probe | truth | A | B | C |")
-    w("|---|---|---:|---:|---:|")
+    w("| probe | truth | A | B | C | D |")
+    w("|---|---|---:|---:|---:|---:|")
     for i, (nm, _, lab) in enumerate(PROBES):
         cells = []
         for m in res:
@@ -192,8 +196,8 @@ def main() -> int:
     w("Arm C flags 1.9% of held-out real benign SMS but **51.7%** of the")
     w("hand-verified Australian messages. The two sets differ in two ways that")
     w("both matter.\n")
-    w("| | arm A | arm B | arm C |")
-    w("|---|---:|---:|---:|")
+    w("| | arm A | arm B | arm C | arm D |")
+    w("|---|---:|---:|---:|---:|")
     for k in sorted(set(kind)):
         m_ = kind == k
         cells = " | ".join(f"{float((r['au_p'][m_.values] >= THR).mean()):.0%}" for r in res)
@@ -221,10 +225,46 @@ def main() -> int:
     w("in-distribution")
     w("and flattering; **51.7% is the out-of-distribution number**, and it is the")
     w("one that predicts deployment in Sydney.\n")
-    w("So arm C is the best of the three and still not shippable. The remaining")
-    w("error is concentrated in one identifiable place rather than spread")
-    w("everywhere, which is progress: the next move is sender and URL features,")
-    w("not more text.\n")
+    w("## Arm D: structural URL features\n")
+    w(f"`smishguard.urlfeat` adds {len(URL_FEATURES)} features read from the link structure")
+    w("alone - shortener, subdomain depth, hyphens and digits in the registered")
+    w("domain, raw-IP host, homoglyph words, and the two that matter:")
+    w("`brand_mismatch` (a brand is named but no URL is registered to it) and")
+    w("`brand_verified` (a brand is named *and* a domain registered to it is")
+    w("present). Everything is computable offline from the public suffix list,")
+    w("because the extension never touches the network.\n")
+    d = res[3]
+    w(f"It helps, and not enough: false positives on the Australian set fall")
+    w(f"**51.7% -> {d['fp_au']:.1%}** with recall holding at {d['rec_ncsu']:.1%}.\n")
+    bad = [t for t, q in zip(au["text"], d["au_p"]) if q >= THR]
+    n_nourl = sum(1 for t in bad if not hosts(t))
+    n_ver = sum(1 for t in bad if url_features(t)["brand_verified"])
+    w("Breaking down the messages it still gets wrong says why:\n")
+    w(f"| of the {len(bad)} still flagged | n | |")
+    w("|---|---:|---|")
+    w(f"| no URL at all | {n_nourl} | URL features structurally cannot help |")
+    w(f"| carries `brand_verified=1` | {n_ver} | **the exonerating evidence is present and ignored** |")
+    w(f"| has a URL, brand unrecognised | {len(bad)-n_nourl-n_ver} | allowlist coverage |")
+    w("")
+    w(f"The middle row is the finding. In {n_ver} cases the model can see that the")
+    w("link is registered to the brand the message names, and flags it anyway.")
+    w("One binary feature is simply outvoted by ~23,000 TF-IDF dimensions: a")
+    w("concatenated feature union lets the text overrule the structure.\n")
+    w("That is an architecture problem, not a feature problem. Adding more")
+    w("structural signals to the same union will keep being outvoted. The")
+    w("options are to weight the blocks explicitly, to gate the text model")
+    w("behind a structural rule, or to treat brand-domain verification as a")
+    w("hard override rather than a vote.\n")
+    w("## Where this leaves it\n")
+    w("Four arms, and none shippable in Australia:\n")
+    w("- **A** catches modern phishing but junks 81% of real Australian messages")
+    w("- **B** stops the false alarms and catches almost nothing")
+    w("- **C** does both well except on the Australian set, at 51.7%")
+    w(f"- **D** brings that to {d['fp_au']:.1%}, still an order of magnitude too high\n")
+    w("Two things would move it. Structural evidence has to be able to overrule")
+    w("the text rather than vote against it. And the Australian benign")
+    w("distribution needs representation in training: 58 hand-checked messages")
+    w("is enough to measure a failure, not to fix one.\n")
     OUT.write_text("\n".join(L) + "\n")
 
     for m in res:
