@@ -216,16 +216,29 @@ Arm C moves +0.0 points. Small enough that the headline recall is not an artifac
   UPS and **no Australian brand at all**. Nothing was excluded, so the gap
   is in the data, not in this set's construction - and it would reappear
   the moment such a campaign existed.
-- **It does contain an ASCII homoglyph attack, and the features miss it.**
-  2 of these 184 campaigns spell a brand with a lowercase `l` inside an
-  uppercase word - `BENDlGO`. That shape has no Cyrillic, so it passes the
-  English filter, and it reaches this set by naming `bendigo` in
-  `bendigo-support-id.com`. Arm C catches both on the prose; what misses
-  them is `confusable_word`, which fires on 0 of the 13 campaigns of that
-  shape corpus-wide (`reports/adversarial.md` section 2). So this set's
-  recall is not conditional on the attacker having skipped obfuscation. It
-  is conditional on the *kind* they tried being one the text model happens
-  to survive - and on a sample of two, which settles nothing either way.
+- **An Australian campaign is missing from this set *because* it was
+  obfuscated, which is the sharpest limitation here.** Searched for the
+  `BENDlGO` shape - a lowercase `l` inside an uppercase word - across the
+  canonical English campaigns: 9 campaigns have it, 3 of them are in
+  this set (2 of those carry the shape in the representative that actually
+  gets scored), and campaign 417 is not:
+
+  ```
+  BENDlGO: A new device has been added to your account, click
+  online-support-id[...]
+  ```
+  It names an Australian bank, and it names it **only** in the homoglyphed
+  form. `brands_claimed` returns `[]`, so it never qualified for membership.
+  So the honest statement is the opposite of what an earlier draft of this
+  bullet said: this set's recall **is** conditional on the attacker not
+  having obfuscated the brand word, and the mechanism is not the English
+  filter (that shape has no Cyrillic and passes it) but the brand matcher
+  itself. The 3 `BENDlGO` campaigns that did get in arrived by spelling
+  `bendigo` in ASCII elsewhere, in `bendigo-support-id.com`. Both are
+  caught by arm C on the prose; `confusable_word` fires on neither.
+  **Campaign 417 is deliberately not added.** The frozen manifest exists to
+  stop the evaluation set being edited in response to reading it, and that
+  applies with most force when the edit would flatter the result.
 - **It is one-sided.** Recall on 184 attack campaigns and nothing
   about precision, which is where this project's actual problem is.
 

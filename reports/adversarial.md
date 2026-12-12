@@ -21,8 +21,8 @@ mistake - see the correction at the end of this section.
 
 | attack shape | messages | campaigns | words substituted, per campaign (median / max) | share of the message (median / max) |
 |---|---:|---:|---|---|
-| ASCII, capital `I` for lowercase `l` (`deIivery`) | 84 | 37 | 1 / 3 | 8% / 33% |
-| ASCII, lowercase `l` in an uppercase run (`BENDlGO`) | 30 | 13 | 1 / 1 | 6% / 20% |
+| ASCII, capital `I` for lowercase `l` (`deIivery`) | 43 | 28 | 1 / 3 | 7% / 17% |
+| ASCII, lowercase `l` in an uppercase run (`BENDlGO`) | 20 | 9 | 1 / 1 | 6% / 11% |
 | cross-script, currency ticker only (`USDT`) | 12,740 | 287 | 1 / 4 | 14% / 50% |
 | cross-script, running prose (Truist / Evri / UPS) | 8 | 5 | 6 / 24 | 50% / 92% |
 | `pad_whitespace` - doubled spaces | 2,665 | n/a | n/a | n/a |
@@ -66,8 +66,8 @@ built rather than how attackers behave.
 
 | attack shape | campaigns | `confusable_word` fires |
 |---|---:|---:|
-| ASCII, capital `I` for lowercase `l` (`deIivery`) | 37 | 37 (100%) |
-| ASCII, lowercase `l` in an uppercase run (`BENDlGO`) | 13 | 0 (0%) |
+| ASCII, capital `I` for lowercase `l` (`deIivery`) | 28 | 28 (100%) |
+| ASCII, lowercase `l` in an uppercase run (`BENDlGO`) | 9 | 0 (0%) |
 | cross-script, currency ticker only (`USDT`) | 287 | 0 (0%) |
 | cross-script, running prose (Truist / Evri / UPS) | 5 | 0 (0%) |
 
@@ -194,7 +194,7 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | model | operator | n | recall clean | perturbed | broke | fixed | p |
 |---|---|---:|---:|---:|---:|---:|---:|
 | SHIPPED artifact | `homoglyph_ascii, 1 word (observed)` | 3,329 | 91.1% | 90.7% | 18 | 4 | 0.00434 |
-| SHIPPED artifact | `homoglyph_script, 1 word (ticker family's shape)` | 3,329 | 91.1% | 91.0% | 12 | 9 | 0.664 |
+| SHIPPED artifact | `homoglyph_script, 1 word (ticker family's shape)` | 3,329 | 91.1% | 90.9% | 15 | 9 | 0.307 |
 | SHIPPED artifact | `homoglyph_script, all prose (observed in prose)` | 3,329 | 91.1% | 85.5% | 210 | 24 | 2.82e-38 |
 | SHIPPED artifact | `tld_swap .com -> .ru (mountable, free)` | 3,329 | 91.1% | 87.3% | 126 | 0 | 2.35e-38 |
 | SHIPPED artifact | `homoglyph prose + tld_swap (mountable worst case)` | 3,329 | 91.1% | 21.4% | 2335 | 13 | 0 |
@@ -202,7 +202,7 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | SHIPPED artifact | `pad_whitespace` | 3,329 | 91.1% | 91.1% | 0 | 0 | 1 |
 | SHIPPED artifact | `route_suffix` | 3,329 | 91.1% | 91.1% | 0 | 0 | 1 |
 | SHIPPED artifact, on the arms' holdout | `homoglyph_ascii, 1 word (observed)` | 814 | 91.0% | 91.0% | 2 | 2 | 1 |
-| SHIPPED artifact, on the arms' holdout | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 91.0% | 91.4% | 0 | 3 | 0.25 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 91.0% | 91.2% | 2 | 3 | 1 |
 | SHIPPED artifact, on the arms' holdout | `homoglyph_script, all prose (observed in prose)` | 814 | 91.0% | 84.4% | 62 | 8 | 1.83e-11 |
 | SHIPPED artifact, on the arms' holdout | `tld_swap .com -> .ru (mountable, free)` | 814 | 91.0% | 85.9% | 42 | 0 | 4.55e-13 |
 | SHIPPED artifact, on the arms' holdout | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 91.0% | 25.3% | 538 | 3 | 7.33e-156 |
@@ -218,7 +218,7 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | C (text only) | `pad_whitespace` | 814 | 96.9% | 96.9% | 0 | 0 | 1 |
 | C (text only) | `route_suffix` | 814 | 96.9% | 97.8% | 0 | 7 | 0.0156 |
 | D (+ URL features) | `homoglyph_ascii, 1 word (observed)` | 814 | 97.3% | 97.8% | 4 | 8 | 0.388 |
-| D (+ URL features) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.6% | 7 | 1 | 0.0703 |
+| D (+ URL features) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.8% | 6 | 2 | 0.289 |
 | D (+ URL features) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.3% | 94.3% | 27 | 3 | 8.43e-06 |
 | D (+ URL features) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.3% | 96.1% | 10 | 0 | 0.00195 |
 | D (+ URL features) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
@@ -226,7 +226,7 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | D (+ URL features) | `pad_whitespace` | 814 | 97.3% | 97.3% | 0 | 0 | 1 |
 | D (+ URL features) | `route_suffix` | 814 | 97.3% | 97.9% | 0 | 5 | 0.0625 |
 | E (+ override) | `homoglyph_ascii, 1 word (observed)` | 814 | 97.3% | 97.8% | 4 | 8 | 0.388 |
-| E (+ override) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.6% | 7 | 1 | 0.0703 |
+| E (+ override) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.8% | 6 | 2 | 0.289 |
 | E (+ override) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.3% | 94.2% | 28 | 3 | 4.65e-06 |
 | E (+ override) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.3% | 96.1% | 10 | 0 | 0.00195 |
 | E (+ override) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
@@ -266,29 +266,53 @@ handful of test messages, so the 21.4% row belongs to an attacker who
 probes, and the row above it to one who does not. The figure that needs
 neither is next.
 
-### 3c. The same finding without choosing a TLD
+### 3c. The attack without any chosen TLD, measured within one stratum
 
-Split the corpus by whether it hands the model a `.com` at all, apply only
-the prose operator, and nothing is chosen by anybody: the strata are the
-corpus as collected, and no link is touched.
+First, a result that is **not** what it looks like. Split the corpus by
+whether it hands the model a `.com` at all:
 
 | shipped model, campaigns... | n | recall clean | after prose homoglyph | broke | p |
 |---|---:|---:|---:|---:|---:|
 | hosted on `.com` | 2,593 | 96.7% | 95.1% | 53 | 1.01e-07 |
 | hosted anywhere else | 736 | 71.5% | 51.9% | 157 | 1.45e-32 |
 
-**This is the result to take away.** The shipped model's headline 91.1% is
-96.7% on the campaigns that give it a `.com` and 71.5% on the 736 that
-do not - a 25-point gap *before any attack at all*. Homoglyph the prose and
-that second stratum falls to 51.9%, while the first barely moves (95.1%).
-Nothing here is synthesised except the substitution itself, at the intensity
-the five real prose campaigns use.
+The 25-point gap in the clean column is tempting to read as the cost of
+not having a `com` to score. **It mostly is not, and the table below
+proves it**: taking the `com` away from the first stratum leaves it at
+92.7%, nowhere near 71.5%. The gap is what those campaigns *are*.
+Reading the 210 non-`.com` campaigns missed while clean: Italian Binance,
+French Netflix, property-investment spam, bitcoin groups, and text already
+leetspeaked by its author (`not!ced`, `accsed`, `y0ur`, `NeftIix`). Marketing
+and foreign-language traffic, not phishing that happens to lack a dot-com.
+(3 of the 736 carry no link at all, so the stratum label is otherwise fair.)
+What survives from that table is only the *within*-stratum paired drops.
 
-And there is one observed instance of the full composite, which is worth more
-than the ladder: the UPS campaign in section 3a homoglyphs its prose *and*
-hosts on `ups-tracking.eu`, where `eu` is out of vocabulary entirely. It
-survives at 0.713 - on `00` and `https`, two features of fifty-seven. One
-campaign proves nothing, but it is the attack, mounted, by someone else.
+So here is the attack measured the right way: **all of it inside the
+`.com` stratum, on the same 2,593 campaigns, paired.** `.eu` is the swap to use,
+because it is out of the model's vocabulary altogether - it removes `com`
+and adds nothing, so there is no coefficient to probe for and no favourable
+choice being made. A real campaign in this corpus already uses it: the UPS
+message from section 3a, on `ups-tracking.eu`.
+
+| operator, within the `.com` stratum | recall | broke | p |
+|---|---:|---:|---:|
+| clean | 96.7% | - | - |
+| `.eu` alone (removes `com`, adds nothing) | 92.7% | 102 | 3.94e-31 |
+| prose homoglyph alone | 95.1% | 53 | 1.01e-07 |
+| prose homoglyph + `.eu` - **model-neutral** | 86.2% | 272 | 3.61e-80 |
+| prose homoglyph + `.top` (probed, favourable) | 91.2% | 147 | 1.5e-38 |
+| prose homoglyph + `.ru` (probed, worst) | 12.7% | 2178 | 0 |
+
+**10.5 points, 272 campaigns broken, p = 3.61e-80.** Neither half of that
+needs any knowledge of the model, both keep the link resolving, and 86.2% is
+the figure to quote. The two halves are worth
+3.9 and 1.6 points separately, so again most of the damage is the
+interaction.
+
+Probing for a TLD instead of taking a neutral one brackets that figure
+widely: `.top` leaves 91.2% and `.ru` leaves 12.7%. An attacker who
+sends a handful of test messages finds the second. One who does not, gets
+the first. The honest headline is the model-neutral middle.
 
 ### 3d. What actually carries the robustness, and it is not the URL features
 
@@ -307,17 +331,20 @@ in the same way as everything else this report has had to correct: a
 difference attributed to the thing I happened to be looking at. Arm C is a
 bag of words with no structural feature at all, and it holds 83.7% where the
 shipped bag of words holds 25.3%. What fails under this attack is not the
-architecture - it is a vocabulary learned from 2002-era UK SMS spam.
+architecture - it is the vocabulary, learned from the UCI and Mendeley SMS
+spam corpora rather than from anything resembling modern phishing.
 
 The URL features are still a real improvement, and paired testing says so:
 C and D disagree on 90 campaigns, 72 of them caught only by D, p = 8.07e-09.
 `brand_mismatch`, `domain_has_hyphen` and `brand_in_subdomain` read the host
 structurally, so they are indifferent to the TLD and to unreadable prose
 around them. But 6.6 points is a refinement, not a rescue. On this
-evidence the lever is the training corpus, which points at the open item
-already on the roadmap - Australian benign data in training - rather than at
-a Swift port. Arm C is not shippable as it stands: 48.3% false positives on
-the Australian 58.
+evidence the lever is the training corpus. One caveat on that reading: the
+URL features were only ever measured *on top of* modern training data, so
+the honest statement is "given modern training data, the URL features add
+6.6 points" - not that they would be worth little on their own. Arm C
+is not shippable as it stands either: 48.3% false positives on the
+Australian 58.
 
 Three further results worth recording:
 
@@ -343,8 +370,11 @@ a bad default, and a missing-data signal would be safer.
 
 **The attackers' own junk tag helps the model.** `route_suffix` *raises* arm C's
 recall, 96.9% -> 97.8%, and leaves the shipped model unmoved. `route:N`
-appears in 252 NC State messages, all malicious, so the tokeniser learned it as a
-scam marker. Whether it is an evasion habit or a bulk sender's routing tag is
+appears in 252 NC State messages and in **0 of the 11,154 benign
+messages** across the public ham and the private real-SMS corpus, so the
+tokeniser learned it as a scam marker. ("All malicious" would have been
+trivially true of an all-malicious corpus; the benign count is the
+informative one.) Whether it is an evasion habit or a bulk sender's routing tag is
 not something this data can settle - `test bendigo-onlinehelp.com route:1`
 reads like the latter. `pad_whitespace` does exactly nothing, because the
 analyzer splits on whitespace before it counts anything, so 2,665 messages are

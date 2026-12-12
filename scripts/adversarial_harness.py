@@ -114,8 +114,22 @@ def main() -> int:
 
     _camp_cache: dict[tuple, list] = {}
 
+    # Canonical campaign ids, for the shapes that live inside the English subset.
+    # Re-fitting `semantic_groups` on a 30-message subset is not the same unit as
+    # the project's cached clustering over all 15,062 English messages, and it
+    # disagreed: 13 clusters locally against 9 canonical campaigns. Same mistake
+    # shape as the 0.70 cosine cut fitted on two different vocabularies.
+    members = rx.ncsu_english_members()
+
+    def canonical_campaigns(pattern):
+        hit = members[members["text"].str.contains(pattern)]
+        return hit, sorted(hit["campaign"].unique())
+
     def by_campaign(texts):
         """One representative per near-duplicate cluster.
+
+        For the Cyrillic buckets only, which the English filter excluded, so they
+        have no canonical campaign id to use instead.
 
         Memoised: `semantic_groups` is an all-pairs cosine over a TF-IDF matrix,
         and the ticker bucket alone is 12,740 messages. Sections 1 and 2 both
@@ -147,20 +161,26 @@ def main() -> int:
     cls = [homoglyph.classify(t) for t in u]
     buckets = {b: [t for t, c in zip(u, cls) if c == b]
                for b in ("ticker", "russian", "prose")}
+    hit_a, camps_a = canonical_campaigns(HOMO_A.pattern)
+    hit_l, camps_l = canonical_campaigns(HOMO_L.pattern)
     shapes = []
-    for label, texts, table in [
+    for label, texts, table, canon in [
         ("ASCII, capital `I` for lowercase `l` (`deIivery`)",
-         [t for t in u if HOMO_A.search(t)], "ascii"),
+         hit_a["text"].tolist(), "ascii", camps_a),
         ("ASCII, lowercase `l` in an uppercase run (`BENDlGO`)",
-         [t for t in u if HOMO_L.search(t)], "ascii"),
-        ("cross-script, currency ticker only (`USDT`)", buckets["ticker"], "cs"),
-        ("cross-script, running prose (Truist / Evri / UPS)", buckets["prose"], "cs"),
+         hit_l["text"].tolist(), "ascii", camps_l),
+        ("cross-script, currency ticker only (`USDT`)", buckets["ticker"], "cs", None),
+        ("cross-script, running prose (Truist / Evri / UPS)", buckets["prose"], "cs", None),
     ]:
-        reps = by_campaign(texts)
+        if canon is not None:
+            df_ = hit_a if label.startswith("ASCII, capital") else hit_l
+            reps = [df_[df_["campaign"] == c]["text"].iloc[0] for c in canon]
+        else:
+            reps = by_campaign(texts)
         cnt = [subst_count(t, table) for t in reps]
         cnt = [(m, n) for m, n in cnt if n]
         shapes.append({
-            "label": label, "msgs": len(texts), "camps": len(reps),
+            "label": label, "msgs": len(texts), "camps": len(reps), "reps": reps,
             "med": st.median([m for m, _ in cnt]) if cnt else 0,
             "max": max((m for m, _ in cnt), default=0),
             "share": st.median([m / n for m, n in cnt]) if cnt else 0.0,
@@ -194,6 +214,15 @@ def main() -> int:
     n_tr = n_tr[~n_tr["au"]].reset_index(drop=True)
     n_te = n_te[~n_te["au"]].reset_index(drop=True)
     au = rx.au_eval_set()
+    # Does `route:N` appear in anything benign? "All malicious" is trivially
+    # true of an all-malicious corpus and says nothing; the informative count
+    # is across the benign data the model actually trains against.
+    _R = re.compile(r"\broute:\d+\b", re.I)
+    _ham = pd.concat([corpus.loc[corpus["label"] != POS, "text"], priv["text"]],
+                     ignore_index=True)
+    route_ham = int(_ham.str.contains(_R).sum())
+    route_ham_n = len(_ham)
+
     train_c = pd.concat([c_tr, p_tr, n_tr], ignore_index=True)
     y = (train_c["label"] == POS).astype(int)
 
@@ -284,6 +313,33 @@ def main() -> int:
         strat[lbl] = {"n": int(m.sum()), "clean": _raw[m].mean(),
                       "pert": _prt[m].mean(), "broke": nb, "p": pv}
     n_ru = sum(1 for t in eng_reps if re.search(r"\.ru\b", t, re.I))
+
+    # The deciding run. `eu` is out of vocabulary entirely, so swapping `.com`
+    # for it removes the heavy feature and adds nothing - no probing, and no
+    # coefficient that helps or hurts. Applied WITHIN the `.com` stratum, so it
+    # is a paired test on the same campaigns rather than a comparison across
+    # two populations that differ in what they are.
+    _com_t = [t for t, m in zip(eng_reps, _hascom) if m]
+    _swap = lambda t, tld: re.sub(r"\.com\b", f".{tld}", t, flags=re.I)  # noqa: E731
+    neutral = {}
+    _cbase = np.asarray(score_shipped(_com_t)) >= THR
+    for lbl, txt in [
+        ("`.eu` alone (removes `com`, adds nothing)", [_swap(t, "eu") for t in _com_t]),
+        ("prose homoglyph alone", [homoglyph_script_max(t) for t in _com_t]),
+        ("prose homoglyph + `.eu` - **model-neutral**",
+         [_swap(homoglyph_script_max(t), "eu") for t in _com_t]),
+        ("prose homoglyph + `.top` (probed, favourable)",
+         [_swap(homoglyph_script_max(t), "top") for t in _com_t]),
+        ("prose homoglyph + `.ru` (probed, worst)",
+         [_swap(homoglyph_script_max(t), "ru") for t in _com_t]),
+    ]:
+        pp_ = np.asarray(score_shipped(txt)) >= THR
+        nb_, nc_, pv_ = mcnemar(_cbase, pp_)
+        neutral[lbl] = {"pert": pp_.mean(), "broke": nb_, "p": pv_}
+    _URLP = re.compile(r"(?:https?://|www\.)|\b[a-z0-9-]{2,}\.[a-z]{2,}(?:/|\b)", re.I)
+    _oth_t = [t for t, m in zip(eng_reps, _hascom) if not m]
+    n_nolink = sum(1 for t in _oth_t if not _URLP.search(t))
+    missed_oth = int((~_raw[~_hascom]).sum())
 
     # The escalation ladder on the one attack that shows the mechanism whole.
     truist = next((t for t in prose_reps if "uist" in t), prose_reps[0]).strip()
@@ -377,10 +433,9 @@ def main() -> int:
       + CONFUSABLE.pattern.replace("|", r"\|") + "`. Measured against the corpus:\n")
     w("| attack shape | campaigns | `confusable_word` fires |")
     w("|---|---:|---:|")
-    for sh, texts in zip(shapes, [[t for t in u if HOMO_A.search(t)],
-                                  [t for t in u if HOMO_L.search(t)],
-                                  buckets["ticker"], buckets["prose"]]):
-        reps = by_campaign(texts)
+    # Same representatives as section 1, so the two tables cannot disagree.
+    for sh in shapes:
+        reps = sh["reps"]
         hit = sum(1 for t in reps if features(t)["confusable_word"])
         w(f"| {sh['label']} | {len(reps):,} | {hit:,} ({hit/max(1,len(reps)):.0%}) |")
     w("")
@@ -523,27 +578,47 @@ def main() -> int:
     w("handful of test messages, so the 21.4% row belongs to an attacker who")
     w("probes, and the row above it to one who does not. The figure that needs")
     w("neither is next.\n")
-    w("### 3c. The same finding without choosing a TLD\n")
-    w("Split the corpus by whether it hands the model a `.com` at all, apply only")
-    w("the prose operator, and nothing is chosen by anybody: the strata are the")
-    w("corpus as collected, and no link is touched.\n")
+    w("### 3c. The attack without any chosen TLD, measured within one stratum\n")
+    sc_com, sc_oth = strat["hosted on `.com`"], strat["hosted anywhere else"]
+    w("First, a result that is **not** what it looks like. Split the corpus by")
+    w("whether it hands the model a `.com` at all:\n")
     w("| shipped model, campaigns... | n | recall clean | after prose homoglyph | broke | p |")
     w("|---|---:|---:|---:|---:|---:|")
     for lbl, d in strat.items():
         w(f"| {lbl} | {d['n']:,} | {d['clean']:.1%} | {d['pert']:.1%} | {d['broke']} | {d['p']:.3g} |")
     w("")
-    sc_com, sc_oth = strat["hosted on `.com`"], strat["hosted anywhere else"]
-    w(f"**This is the result to take away.** The shipped model's headline {_raw.mean():.1%} is")
-    w(f"{sc_com['clean']:.1%} on the campaigns that give it a `.com` and {sc_oth['clean']:.1%} on the {sc_oth['n']:,} that")
-    w("do not - a 25-point gap *before any attack at all*. Homoglyph the prose and")
-    w(f"that second stratum falls to {sc_oth['pert']:.1%}, while the first barely moves ({sc_com['pert']:.1%}).")
-    w("Nothing here is synthesised except the substitution itself, at the intensity")
-    w("the five real prose campaigns use.\n")
-    w("And there is one observed instance of the full composite, which is worth more")
-    w("than the ladder: the UPS campaign in section 3a homoglyphs its prose *and*")
-    w("hosts on `ups-tracking.eu`, where `eu` is out of vocabulary entirely. It")
-    w("survives at 0.713 - on `00` and `https`, two features of fifty-seven. One")
-    w("campaign proves nothing, but it is the attack, mounted, by someone else.\n")
+    w(f"The {100*(sc_com['clean']-sc_oth['clean']):.0f}-point gap in the clean column is tempting to read as the cost of")
+    w("not having a `com` to score. **It mostly is not, and the table below")
+    w("proves it**: taking the `com` away from the first stratum leaves it at")
+    w(f"{neutral['`.eu` alone (removes `com`, adds nothing)']['pert']:.1%}, nowhere near {sc_oth['clean']:.1%}. The gap is what those campaigns *are*.")
+    w(f"Reading the {missed_oth} non-`.com` campaigns missed while clean: Italian Binance,")
+    w("French Netflix, property-investment spam, bitcoin groups, and text already")
+    w("leetspeaked by its author (`not!ced`, `accsed`, `y0ur`, `NeftIix`). Marketing")
+    w("and foreign-language traffic, not phishing that happens to lack a dot-com.")
+    w(f"({n_nolink} of the {sc_oth['n']} carry no link at all, so the stratum label is otherwise fair.)")
+    w("What survives from that table is only the *within*-stratum paired drops.\n")
+    w("So here is the attack measured the right way: **all of it inside the")
+    w(f"`.com` stratum, on the same {sc_com['n']:,} campaigns, paired.** `.eu` is the swap to use,")
+    w("because it is out of the model's vocabulary altogether - it removes `com`")
+    w("and adds nothing, so there is no coefficient to probe for and no favourable")
+    w("choice being made. A real campaign in this corpus already uses it: the UPS")
+    w("message from section 3a, on `ups-tracking.eu`.\n")
+    w("| operator, within the `.com` stratum | recall | broke | p |")
+    w("|---|---:|---:|---:|")
+    w(f"| clean | {_cbase.mean():.1%} | - | - |")
+    for lbl, d in neutral.items():
+        w(f"| {lbl} | {d['pert']:.1%} | {d['broke']} | {d['p']:.3g} |")
+    w("")
+    nm = neutral["prose homoglyph + `.eu` - **model-neutral**"]
+    w(f"**{100*(_cbase.mean()-nm['pert']):.1f} points, {nm['broke']} campaigns broken, p = {nm['p']:.3g}.** Neither half of that")
+    w(f"needs any knowledge of the model, both keep the link resolving, and {nm['pert']:.1%} is")
+    w("the figure to quote. The two halves are worth")
+    w(f"{100*(_cbase.mean()-neutral['`.eu` alone (removes `com`, adds nothing)']['pert']):.1f} and {100*(_cbase.mean()-neutral['prose homoglyph alone']['pert']):.1f} points separately, so again most of the damage is the")
+    w("interaction.\n")
+    w("Probing for a TLD instead of taking a neutral one brackets that figure")
+    w(f"widely: `.top` leaves {neutral['prose homoglyph + `.top` (probed, favourable)']['pert']:.1%} and `.ru` leaves {neutral['prose homoglyph + `.ru` (probed, worst)']['pert']:.1%}. An attacker who")
+    w("sends a handful of test messages finds the second. One who does not, gets")
+    w("the first. The honest headline is the model-neutral middle.\n")
 
     dc = row("D", "prose + tld_swap")
     sm = next(r for r in rows if r["model"].endswith("arms' holdout")
@@ -569,16 +644,19 @@ def main() -> int:
     w("difference attributed to the thing I happened to be looking at. Arm C is a")
     w(f"bag of words with no structural feature at all, and it holds {cc['pert']:.1%} where the")
     w(f"shipped bag of words holds {sm['pert']:.1%}. What fails under this attack is not the")
-    w("architecture - it is a vocabulary learned from 2002-era UK SMS spam.\n")
+    w("architecture - it is the vocabulary, learned from the UCI and Mendeley SMS")
+    w("spam corpora rather than from anything resembling modern phishing.\n")
     w("The URL features are still a real improvement, and paired testing says so:")
     w(f"C and D disagree on {nb_cd + nc_cd} campaigns, {nc_cd} of them caught only by D, p = {p_cd:.3g}.")
     w("`brand_mismatch`, `domain_has_hyphen` and `brand_in_subdomain` read the host")
     w("structurally, so they are indifferent to the TLD and to unreadable prose")
     w(f"around them. But {100*(dc['pert']-cc['pert']):.1f} points is a refinement, not a rescue. On this")
-    w("evidence the lever is the training corpus, which points at the open item")
-    w("already on the roadmap - Australian benign data in training - rather than at")
-    w("a Swift port. Arm C is not shippable as it stands: 48.3% false positives on")
-    w("the Australian 58.\n")
+    w("evidence the lever is the training corpus. One caveat on that reading: the")
+    w("URL features were only ever measured *on top of* modern training data, so")
+    w("the honest statement is \"given modern training data, the URL features add")
+    w(f"{100*(dc['pert']-cc['pert']):.1f} points\" - not that they would be worth little on their own. Arm C")
+    w("is not shippable as it stands either: 48.3% false positives on the")
+    w("Australian 58.\n")
     w("Three further results worth recording:\n")
     w("**The unmountable row is a bound, not an attack.** Substituting inside the URL")
     w(f"as well collapses the shipped model to {row('SHIPPED', 'NOT mountable')['pert']:.1%}. No attacker can do this with")
@@ -600,8 +678,11 @@ def main() -> int:
     w("a bad default, and a missing-data signal would be safer.\n")
     w("**The attackers' own junk tag helps the model.** `route_suffix` *raises* arm C's")
     w(f"recall, {row('C', 'route_suffix')['clean']:.1%} -> {row('C', 'route_suffix')['pert']:.1%}, and leaves the shipped model unmoved. `route:N`")
-    w(f"appears in {route_n} NC State messages, all malicious, so the tokeniser learned it as a")
-    w("scam marker. Whether it is an evasion habit or a bulk sender's routing tag is")
+    w(f"appears in {route_n} NC State messages and in **{route_ham} of the {route_ham_n:,} benign")
+    w("messages** across the public ham and the private real-SMS corpus, so the")
+    w("tokeniser learned it as a scam marker. (\"All malicious\" would have been")
+    w("trivially true of an all-malicious corpus; the benign count is the")
+    w("informative one.) Whether it is an evasion habit or a bulk sender's routing tag is")
     w("not something this data can settle - `test bendigo-onlinehelp.com route:1`")
     w("reads like the latter. `pad_whitespace` does exactly nothing, because the")
     w(f"analyzer splits on whitespace before it counts anything, so {pad_n:,} messages are")

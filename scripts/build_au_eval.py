@@ -379,6 +379,14 @@ def main() -> int:
     # of this shape is 13 campaigns, but only the ones naming a listed brand
     # could ever reach here.
     bendi = au_phish[au_phish["text"].str.contains(r"\b[A-Z]{2,}l[A-Z]{2,}\b", regex=True)]
+    _mem = rx.ncsu_english_members()
+    _bshape = _mem[_mem["text"].str.contains(r"\b[A-Z]{2,}l[A-Z]{2,}\b", regex=True)]
+    _bcamps = set(_bshape["campaign"].unique())
+    bendi_n = len(_bcamps)
+    # Two counts, because they answer different questions: campaigns in this set
+    # with the shape anywhere among their members, and campaigns whose SCORED
+    # representative carries it.
+    bendi_in = len(_bcamps & set(au_phish["campaign"]))
 
     w("## 6. What this set cannot tell you\n")
     w("- **It measures brand impersonation only.** Membership is decided by the")
@@ -401,16 +409,28 @@ def main() -> int:
     w("  UPS and **no Australian brand at all**. Nothing was excluded, so the gap")
     w("  is in the data, not in this set's construction - and it would reappear")
     w("  the moment such a campaign existed.")
-    w(f"- **It does contain an ASCII homoglyph attack, and the features miss it.**")
-    w(f"  {len(bendi)} of these {len(au_phish)} campaigns spell a brand with a lowercase `l` inside an")
-    w("  uppercase word - `BENDlGO`. That shape has no Cyrillic, so it passes the")
-    w("  English filter, and it reaches this set by naming `bendigo` in")
-    w("  `bendigo-support-id.com`. Arm C catches both on the prose; what misses")
-    w("  them is `confusable_word`, which fires on 0 of the 13 campaigns of that")
-    w("  shape corpus-wide (`reports/adversarial.md` section 2). So this set's")
-    w("  recall is not conditional on the attacker having skipped obfuscation. It")
-    w("  is conditional on the *kind* they tried being one the text model happens")
-    w("  to survive - and on a sample of two, which settles nothing either way.")
+    w("- **An Australian campaign is missing from this set *because* it was")
+    w("  obfuscated, which is the sharpest limitation here.** Searched for the")
+    w("  `BENDlGO` shape - a lowercase `l` inside an uppercase word - across the")
+    w(f"  canonical English campaigns: {bendi_n} campaigns have it, {bendi_in} of them are in")
+    w(f"  this set ({len(bendi)} of those carry the shape in the representative that actually")
+    w("  gets scored), and campaign 417 is not:\n")
+    w("  ```")
+    w("  BENDlGO: A new device has been added to your account, click")
+    w("  online-support-id[...]")
+    w("  ```")
+    w("  It names an Australian bank, and it names it **only** in the homoglyphed")
+    w("  form. `brands_claimed` returns `[]`, so it never qualified for membership.")
+    w("  So the honest statement is the opposite of what an earlier draft of this")
+    w("  bullet said: this set's recall **is** conditional on the attacker not")
+    w("  having obfuscated the brand word, and the mechanism is not the English")
+    w("  filter (that shape has no Cyrillic and passes it) but the brand matcher")
+    w(f"  itself. The {bendi_in} `BENDlGO` campaigns that did get in arrived by spelling")
+    w("  `bendigo` in ASCII elsewhere, in `bendigo-support-id.com`. Both are")
+    w("  caught by arm C on the prose; `confusable_word` fires on neither.")
+    w("  **Campaign 417 is deliberately not added.** The frozen manifest exists to")
+    w("  stop the evaluation set being edited in response to reading it, and that")
+    w("  applies with most force when the edit would flatter the result.")
     w(f"- **It is one-sided.** Recall on {len(au_phish):,} attack campaigns and nothing")
     w("  about precision, which is where this project's actual problem is.\n")
 

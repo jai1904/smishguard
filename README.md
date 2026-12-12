@@ -420,37 +420,36 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
 - [x] **Adversarial harness** (`reports/adversarial.md`,
       `src/smishguard/adversarial.py`, `src/smishguard/homoglyph.py`). Every
       operator is a mutation observed in the corpus, at the intensity observed
-      there — counted per campaign, because one bulk operation repeating a
-      shape 12,740 times would otherwise set the intensity for everybody. It
-      did, in the first version: see the correction in section 1. The result
-      that needs no invented attack at all is a split of the corpus by its own
-      hosting. The shipped model's 91.1% is **96.7% on the 2,593 campaigns
-      that hand it a `.com` and 71.5% on the 736 that don't** — a 25-point gap
-      before anything is perturbed. Rewrite the prose in Cyrillic lookalikes,
-      at the intensity the five real prose campaigns use, and that second
-      stratum falls to **51.9%** while the first barely moves. There is one
-      observed instance of exactly this: a UPS campaign that homoglyphs its
-      prose and hosts on `ups-tracking.eu`, surviving at 0.713 on two
-      features out of fifty-seven. The cause is vocabulary: `com` is the only
-      feature in the model's top twenty by coefficient×idf that fires on more
-      than 3% of modern campaigns — the rest are UCI-era UK spam words (`txt`,
-      `150p`, `ringtone`). Also measured, with a TLD chosen by probing rather
-      than blindly: homoglyphed prose plus a move to `.ru` takes the shipped
-      model to 21.4%, where `.xyz`, `.io`, `.net` and `.top` leave it at
-      78–82%. Three further findings. (1) **What carries the robustness is the
-      training data, not the architecture.** On the same 814 held-out items
-      under that composite attack, retraining is worth **+58.4 points**
-      (25.3% → 83.7%) and the structural URL features a further **+6.6**
-      (→ 90.3%, p=8e-09). An earlier draft of this item credited the whole gap
-      to `urlfeat`; arm C is a bag of words with no structural feature and
-      holds 83.7%. The lever is the corpus, which is the open item below.
-      (2) `confusable_word` catches 100% of the 37 ASCII capital-I campaigns
-      (circularly — the selector is a subset of the detector) and **0% of the
-      13 `BENDlGO` campaigns**, which are the Australian ones, and 0% of any
-      cross-script shape. The English filter then discards 12,748 English
-      phishing messages as "foreign language", including all 8 examples the
-      corpus has of prose written in lookalikes — so the model has never seen
-      one. (3) `StructuralOverride` (arm E, unshipped) can be made
+      there — counted per canonical campaign, because one bulk operation
+      repeating a shape 12,740 times would otherwise set the intensity for
+      everybody. It did, in the first version: see the correction in section 1.
+      The headline is measured **within one stratum, paired**, on the 2,593
+      campaigns that host on `.com`: rewrite the prose in Cyrillic lookalikes
+      at the intensity the five real prose campaigns use, and move the link to
+      `.eu` — a TLD outside the model's vocabulary entirely, so nothing is
+      being probed for, and a campaign in this very corpus already uses it.
+      Recall **96.7% → 86.2%**, 272 campaigns broken, p=4e-80. Each half alone
+      costs 3.9 and 1.6 points, so almost all of it is the interaction, and
+      both halves keep the link resolving. Probing for a TLD rather than
+      taking a neutral one brackets that widely — `.top` leaves 91.2%, `.ru`
+      leaves 12.7% — so the neutral middle is the number to quote. Three
+      further findings. (1) **What carries the robustness is the training
+      data, not the architecture.** On the same 814 held-out items under the
+      harshest composite, retraining is worth **+58.4 points** (25.3% → 83.7%)
+      and the structural URL features a further **+6.6** (→ 90.3%, p=8e-09) —
+      so, given modern training data, the features add 6.6. An earlier draft
+      credited the whole gap to `urlfeat`; arm C is a bag of words with no
+      structural feature and holds 83.7%. (2) `confusable_word` catches 100%
+      of the 28 ASCII capital-I campaigns (circularly — the selector is a
+      subset of the detector) and **0% of the 9 `BENDlGO` campaigns**, 0% of
+      any cross-script shape. That blind spot does more than fail to detect:
+      campaign 417 names Bendigo *only* as `BENDlGO`, so `brands_claimed`
+      returns `[]` and it was **silently excluded from the Australian
+      evaluation set**. The AU recall figure is measured on a population an
+      attacker can opt out of. The English filter separately discards 12,748
+      English phishing messages as "foreign language", including all 8
+      examples the corpus has of prose written in lookalikes.
+      (3) `StructuralOverride` (arm E, unshipped) can be made
       to **clear** a scam: name a brand, link only to its genuine domain, put
       the payload in a phone number. Arm D scores it 0.834, arm E **0.000** —
       the override creates the miss. That one is a design critique rather than
@@ -458,8 +457,9 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       callback-only messages, so nothing here establishes how common the shape
       is. An earlier draft claimed 12, which turned out to be one DHL campaign
       whose link a hardcoded TLD list had missed. (4) Attackers' `route:N` junk tag
-      *raises* arm C's recall, because it only ever appears in phishing, and
-      whitespace padding does nothing at all. Six Unicode shapes added to the
+      *raises* arm C's recall: it appears in 0 of the 11,154 benign messages
+      across both ham corpora, so the tokeniser learnt it as a scam marker.
+      Whitespace padding does nothing at all. Six Unicode shapes added to the
       Swift parity fixture; `Analyzer.swift` matches sklearn on all of them
 - [ ] Paraphrase robustness, which this harness leaves out: the only
       paraphrase evidence available is Mendeley's thesaurus augmentation,
@@ -581,30 +581,33 @@ and read the reports before you need to answer:
     measures brand impersonation and says nothing about "Hi Mum" scams or
     generic toll texts.
 14. **How robust is it to someone trying to evade it?** Not very, and the
-    cleanest way to see it needs no attack at all. Split the corpus by its own
-    hosting: the shipped model scores **96.7%** on the campaigns that hand it
-    a `.com` and **71.5%** on the 736 that don't. Rewrite the prose in
-    Cyrillic lookalikes — at the intensity the five real prose campaigns in
-    the corpus use — and the second stratum falls to **51.9%** while the first
-    barely moves. A UPS campaign in the corpus already does exactly this,
-    hosting on `.eu`, and survives at 0.713 on two features out of
-    fifty-seven. The cause is vocabulary, not architecture: `com` is the only
+    number took four attempts to measure honestly. Within the 2,593 campaigns
+    that host on `.com`, two moves — rewrite the prose in Cyrillic lookalikes
+    at the intensity the corpus's five real prose campaigns use, and move the
+    link to `.eu` — take recall from **96.7% to 86.2%**, 272 campaigns
+    broken, p=4e-80. `.eu` matters: it is outside the model's vocabulary
+    altogether, so nothing is being probed for, and a UPS campaign in the
+    corpus already hosts there. Each half alone costs 3.9 and 1.6 points, so
+    nearly all of it is the interaction, and both keep the link resolving. The
+    cause is vocabulary, and the paired `.eu`-alone row is what shows it:
+    removing just that one token costs 3.9 points, because `com` is the only
     feature in the model's top twenty by coefficient×idf that fires on more
-    than 3% of modern campaigns, because the rest are UCI-era UK SMS-spam
-    words like `txt`, `150p` and `ringtone`. Retraining on modern malicious
-    data is worth **+58.4 points** under the worst composite attack I can
-    mount, where adding the structural URL features is worth a further **+6.6**
-    — so the lever is the corpus, not the feature set. The failure floor is
-    p = 0.1837, the intercept, when no token is known at all. Three mistakes I
-    made getting here are worth more than the numbers. I counted per message,
-    so a single crypto operation disguising the four letters of `USDT` — 99.5%
-    of the corpus's Cyrillic — set the "observed intensity" for everyone, and
-    the genuine article turned out to be 8 messages in 5 campaigns that
-    substitute a median 50% of their words. My first operator homoglyphed the
-    URL too, which no attacker can do since the link must resolve, and that
-    alone accounted for arm D "collapsing" to 74.8%. And when the numbers
-    finally came out I credited the whole of arm D's advantage to the URL
-    features, having not thought to put arm C in the same table.
+    than 3% of modern campaigns — the rest are UCI-era SMS-spam words like
+    `txt`, `150p` and `ringtone`.
+    Given modern training data, retraining is worth **+58.4 points** under the
+    harshest composite and the structural URL features a further **+6.6**. The
+    floor is p = 0.1837, the intercept, when no token is known. Four mistakes
+    got corrected on the way, and they are the actual content. I counted per
+    message, so one crypto operation disguising `USDT` — 99.5% of the corpus's
+    Cyrillic — set the "observed intensity" for everyone; the genuine article
+    is 8 messages in 5 campaigns substituting a median 50% of their words. My
+    first operator homoglyphed the URL too, which no attacker can do since the
+    link must resolve. I credited arm D's whole advantage to the URL features
+    without putting arm C in the same table. And I headlined a 25-point gap
+    between `.com` and non-`.com` campaigns as the cost of the missing
+    feature, when removing that feature *within* one stratum moves it a
+    quarter as far — the gap is mostly Italian Binance, French Netflix and
+    property spam, which is what those campaigns are, not what they lack.
 15. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.
