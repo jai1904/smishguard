@@ -70,7 +70,14 @@ FEATURES = [
     "n_urls", "has_shortener", "max_subdomain_depth", "domain_has_hyphen",
     "domain_has_digit", "host_is_ip", "brand_mismatch", "brand_verified",
     "brand_in_subdomain", "nonstandard_tld", "confusable_word",
+    "brand_verified_strict",
 ]
+
+# Registered domains that may legitimately appear alongside a brand's own:
+# app stores, opt-out and consent endpoints. Kept deliberately short.
+NEUTRAL_DOMAINS = {
+    "apps.apple.com", "play.google.com", "apple.co", "itunes.apple.com",
+}
 
 
 @lru_cache(maxsize=1)
@@ -80,12 +87,47 @@ def _extractor():
     return tldextract.TLDExtract(suffix_list_urls=())
 
 
+HOSTCHARS = re.compile(r"[A-Za-z0-9._-]+")
+
+
+def _trim_to_valid_suffix(host: str) -> str:
+    """Drop trailing labels until the public suffix list recognises one.
+
+    Greedy host capture can swallow the next word when a sentence runs
+    straight on from a link ("auspost.com.au.Track your parcel"). Trimming
+    from the right fixes that, while leaving a genuine deep host intact.
+    """
+    ex = _extractor()
+    parts = host.split(".")
+    while len(parts) >= 2:
+        h = ".".join(parts)
+        if ex(h).suffix:
+            return h
+        parts.pop()
+    return host
+
+
 def hosts(text: str) -> list[str]:
+    """Hosts of every URL in `text`.
+
+    Does NOT use the span URL_RE matched. That pattern stops at the first
+    recognised bare TLD, so `anz.com.au.secure93.ga` is captured as
+    `anz.com.au` - which inverts the verdict, because the registered domain
+    is `secure93.ga` and the brand is just a subdomain prefix. A real
+    phishing message in the NC State corpus does exactly this. URL_RE is
+    fine for its own job (has_url, masking), where truncation is harmless;
+    it is not safe to read a host from.
+    """
     out = []
     for m in URL_RE.finditer(text):
-        u = m.group(0)
-        u = SCHEME.sub("", u)
-        out.append(u.split("/")[0].split("?")[0].split(":")[0].lower().rstrip("."))
+        off = m.start()
+        sm = SCHEME.match(m.group(0))
+        if sm:
+            off += sm.end()
+        hm = HOSTCHARS.match(text, off)
+        if not hm:
+            continue
+        out.append(_trim_to_valid_suffix(hm.group(0).lower().strip(".")))
     return out
 
 
@@ -122,10 +164,12 @@ def features(text: str) -> dict[str, float]:
             f["nonstandard_tld"] = 1.0
 
     sub_blob = " ".join(subs)
+    named_brands = []
     for brand, legit in BRANDS.items():
         named = brand in low or brand.replace(" ", "") in sub_blob.replace("-", "")
         if not named:
             continue
+        named_brands.append(brand)
         if regdoms & legit:
             # Brand named AND a domain actually registered to it. This is an
             # EXONERATING signal and needs its own feature: without it,
@@ -137,6 +181,23 @@ def features(text: str) -> dict[str, float]:
         f["brand_mismatch"] = 1.0
         if brand.replace(" ", "") in sub_blob.replace("-", "").replace(".", ""):
             f["brand_in_subdomain"] = 1.0
+
+    # STRICT verification, for use as an override rather than a vote.
+    #
+    # `brand_verified` alone is not safe to act on: it fires when ANY url in
+    # the message is registered to the named brand, so an attacker neutralises
+    # it by pasting one genuine link beside the malicious one. Strict
+    # verification additionally requires that EVERY url resolves to a domain
+    # belonging to a brand the message names, or to a short neutral list, and
+    # that nothing structurally suspicious appears anywhere.
+    trusted = set(NEUTRAL_DOMAINS)
+    for b in named_brands:
+        trusted |= BRANDS[b]
+    if (named_brands and regdoms and regdoms <= trusted
+            and not f["brand_mismatch"] and not f["brand_in_subdomain"]
+            and not f["has_shortener"] and not f["host_is_ip"]
+            and not f["confusable_word"]):
+        f["brand_verified_strict"] = 1.0
     return f
 
 

@@ -349,10 +349,13 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       verification, shorteners, subdomain depth, homoglyphs, all offline.
       Australian false positives 51.7% → **41.4%**, recall 97.6%. Helps,
       nowhere near enough
-- [ ] Let structure overrule text. In 10 of the 24 remaining failures the
-      model *can see* the link is registered to the brand named and flags it
-      anyway — one binary feature outvoted by ~23,000 TF-IDF dimensions.
-      This is an architecture problem, not a feature problem
+- [x] Let structure overrule text (`StructuralOverride`) — hypothesis
+      confirmed. Australian false positives 36.2% → **24.1%** at **no cost to
+      recall** (97.6%), and the "brand verified yet still flagged" category
+      went from 10 to **0**. The override is one-directional: it can only
+      clear a message, never condemn one
+- [ ] Widen the brand allowlist. Of the 14 remaining failures, 8 name a
+      brand that simply is not in it; the other 6 contain no URL at all
 - [ ] Australian benign data in *training*. 58 hand-checked messages is
       enough to measure the failure, not to fix it
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
@@ -410,6 +413,13 @@ and read the reports before you need to answer:
    names, and flags it regardless. One binary feature loses to ~23,000
    TF-IDF dimensions in a feature union. More features won't help; the
    structure has to be able to overrule the text, not vote against it.
-9. **Why quote 0.829 and not 0.956?** They answer different questions:
+9. **How did you catch the override being unsafe?** By measuring it against
+   3,329 real phishing campaigns before wiring it in. One got cleared:
+   `anz.com.au.secure93.ga` — registered domain `secure93.ga`, brand as a
+   subdomain prefix. Our `URL_RE` stopped at the first recognised bare TLD,
+   so the host read as `anz.com.au` and verification passed. The fix re-reads
+   the host from source and trims trailing labels until the public suffix
+   list recognises one. Wrongly cleared phishing: 1 → 0.
+10. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.

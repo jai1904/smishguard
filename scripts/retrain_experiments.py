@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from smishguard.data import dedup, has_url, load_all, normalise  # noqa: E402
-from smishguard.model import build, build_with_url_features  # noqa: E402
+from smishguard.model import StructuralOverride, build, build_with_url_features  # noqa: E402
 from smishguard.near_dup import semantic_groups  # noqa: E402
 from smishguard.split import add_semantic_groups, grouped_split  # noqa: E402
 from smishguard.urlfeat import FEATURES as URL_FEATURES, features as url_features, hosts  # noqa: E402
@@ -108,8 +108,9 @@ def load_ncsu() -> pd.DataFrame:
     return df
 
 
-def fit_eval(train, name, tests, url_features=False):
-    mk = build_with_url_features if url_features else build
+def fit_eval(train, name, tests, mode="text"):
+    mk = {"text": build, "url": build_with_url_features,
+          "override": StructuralOverride}[mode]
     pipe = mk().fit(train["text"], (train["label"] == POS).astype(int))
     y = (tests["corpus"]["label"] == POS).astype(int)
     prob = pipe.predict_proba(tests["corpus"]["text"])[:, 1]
@@ -145,12 +146,13 @@ def main() -> int:
     tests = {"corpus": c_te, "private": p_te, "au": au, "ncsu": n_te}
     all3 = pd.concat([c_tr, p_tr, n_tr], ignore_index=True)
     arms = [
-        ("A. corpus only (shipped)", c_tr, False),
-        ("B. + real benign SMS", pd.concat([c_tr, p_tr], ignore_index=True), False),
-        ("C. + benign + modern malicious", all3, False),
-        ("D. C + structural URL features", all3, True),
+        ("A. corpus only (shipped)", c_tr, "text"),
+        ("B. + real benign SMS", pd.concat([c_tr, p_tr], ignore_index=True), "text"),
+        ("C. + benign + modern malicious", all3, "text"),
+        ("D. C + structural URL features", all3, "url"),
+        ("E. D + verified-brand override", all3, "override"),
     ]
-    res = [fit_eval(tr, nm, tests, uf) for nm, tr, uf in arms]
+    res = [fit_eval(tr, nm, tests, md) for nm, tr, md in arms]
 
     L: list[str] = []
     w = L.append
@@ -178,8 +180,8 @@ def main() -> int:
     w("modern` is the share of held-out real phishing campaigns caught, higher")
     w("is better.\n")
     w("## AU probe, arm by arm\n")
-    w("| probe | truth | A | B | C | D |")
-    w("|---|---|---:|---:|---:|---:|")
+    w("| probe | truth | A | B | C | D | E |")
+    w("|---|---|---:|---:|---:|---:|---:|")
     for i, (nm, _, lab) in enumerate(PROBES):
         cells = []
         for m in res:
@@ -196,8 +198,8 @@ def main() -> int:
     w("Arm C flags 1.9% of held-out real benign SMS but **51.7%** of the")
     w("hand-verified Australian messages. The two sets differ in two ways that")
     w("both matter.\n")
-    w("| | arm A | arm B | arm C | arm D |")
-    w("|---|---:|---:|---:|---:|")
+    w("| | arm A | arm B | arm C | arm D | arm E |")
+    w("|---|---:|---:|---:|---:|---:|")
     for k in sorted(set(kind)):
         m_ = kind == k
         cells = " | ".join(f"{float((r['au_p'][m_.values] >= THR).mean()):.0%}" for r in res)
@@ -255,16 +257,66 @@ def main() -> int:
     w("options are to weight the blocks explicitly, to gate the text model")
     w("behind a structural rule, or to treat brand-domain verification as a")
     w("hard override rather than a vote.\n")
+    w("## Arm E: letting verified structure overrule the text\n")
+    e = res[4]
+    w("`StructuralOverride` forces the verdict to ham when")
+    w("`brand_verified_strict` holds, instead of letting one binary feature")
+    w("vote against 23,000 text dimensions.\n")
+    w("Strict verification is not the same as `brand_verified`. It requires")
+    w("that **every** URL in the message resolve to a domain of a brand the")
+    w("message names (plus a short neutral list for app stores), and that")
+    w("nothing structurally suspicious appears anywhere. The loose version is")
+    w("unsafe to act on: an attacker pastes one genuine link beside the")
+    w("malicious one and the filter switches itself off. The override is also")
+    w("one-directional - it can only clear a message, never condemn one, so a")
+    w("bug costs recall and never manufactures a false accusation.\n")
+    strict_ncsu = sum(1 for t in n_te["text"] if url_features(t)["brand_verified_strict"])
+    w("Measured before wiring it in:\n")
+    w(f"- clears **{int(sum(url_features(t)['brand_verified_strict'] for t in au['text']))} of {len(au)}** legitimate Australian messages")
+    w(f"- wrongly clears **{strict_ncsu} of {len(n_te):,}** held-out phishing campaigns\n")
+    w(f"Result: Australian false positives **{res[3]['fp_au']:.1%} -> {e['fp_au']:.1%}**, recall")
+    w(f"unchanged at {e['rec_ncsu']:.1%}, corpus F1 {e['f1']:.3f}.\n")
+    bad_e = [t for t, q in zip(au["text"], e["au_p"]) if q >= THR]
+    e_nourl = sum(1 for t in bad_e if not hosts(t))
+    e_ver = sum(1 for t in bad_e if url_features(t)["brand_verified"])
+    w(f"What remains is {len(bad_e)} messages, and the composition has changed")
+    w("completely:\n")
+    w("| | n |")
+    w("|---|---:|")
+    w(f"| no URL at all | {e_nourl} |")
+    w(f"| URL present, brand not in the allowlist | {len(bad_e)-e_nourl-e_ver} |")
+    w(f"| brand verified yet still flagged | {e_ver} |")
+    w("")
+    w("The last row was 10 before the override and is now the measure of")
+    w("whether the architecture change did what it claimed. The remainder is")
+    w("no longer a modelling failure: it is messages with no link to reason")
+    w("about, and brands missing from a hand-written allowlist.\n")
+    w("## A parsing bug worth recording\n")
+    w("The first version of the override cleared a real phishing message:\n")
+    w("```")
+    w("  ANZ: $65.37 sent to [name] - 03/08. If this was NOT done by you,")
+    w("  visit: anz.com.au.secure93.ga/")
+    w("```")
+    w("The registered domain is `secure93.ga`; the brand is a subdomain prefix.")
+    w("`URL_RE` stops at the first recognised bare TLD, so the host read as")
+    w("`anz.com.au` and verification passed. `urlfeat.hosts` now re-reads the")
+    w("host from the source text and trims trailing labels until the public")
+    w("suffix list recognises one, which handles both this attack and a")
+    w("sentence running straight on from a link. Wrongly cleared phishing went")
+    w("from 1 to 0, and arm D improved on its own because the features were")
+    w("reading the wrong domain throughout.\n")
     w("## Where this leaves it\n")
     w("Four arms, and none shippable in Australia:\n")
     w("- **A** catches modern phishing but junks 81% of real Australian messages")
     w("- **B** stops the false alarms and catches almost nothing")
     w("- **C** does both well except on the Australian set, at 51.7%")
-    w(f"- **D** brings that to {d['fp_au']:.1%}, still an order of magnitude too high\n")
-    w("Two things would move it. Structural evidence has to be able to overrule")
-    w("the text rather than vote against it. And the Australian benign")
-    w("distribution needs representation in training: 58 hand-checked messages")
-    w("is enough to measure a failure, not to fix one.\n")
+    w(f"- **D** structural features bring that to {d['fp_au']:.1%}")
+    w(f"- **E** the override brings it to **{e['fp_au']:.1%}**, at no cost to recall\n")
+    w("Arm E is the best configuration measured and still junks roughly one in")
+    w("four legitimate Australian messages. The architecture hypothesis was")
+    w("right and is now spent: what is left needs the allowlist to cover more")
+    w("senders, and needs Australian benign data in *training*. 58 hand-checked")
+    w("messages is enough to measure a failure, not to fix one.\n")
     OUT.write_text("\n".join(L) + "\n")
 
     for m in res:

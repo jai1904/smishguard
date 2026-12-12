@@ -9,6 +9,7 @@ deduplicated data.
 from __future__ import annotations
 
 import numpy as np
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import FeatureUnion, Pipeline
@@ -60,3 +61,36 @@ def build_with_url_features() -> Pipeline:
             max_iter=2000, class_weight="balanced", C=4.0, random_state=SEED
         )),
     ])
+
+
+class StructuralOverride(BaseEstimator, ClassifierMixin):
+    """Let verified structure overrule the text model instead of voting.
+
+    In a feature union, one binary feature loses to ~23,000 TF-IDF
+    dimensions: `reports/retrain.md` shows the model flagging messages whose
+    link is demonstrably registered to the brand they name. This forces the
+    verdict to ham when `brand_verified_strict` holds.
+
+    The override is deliberately one-directional. It can only CLEAR a
+    message, never condemn one, so a bug here costs recall and never
+    manufactures a false accusation. `brand_verified_strict` demands that
+    every URL in the message resolve to a domain of a brand the message
+    names, with nothing structurally suspicious anywhere - which is why the
+    plain `brand_verified` is not used: one decoy legitimate link would
+    otherwise switch the filter off.
+    """
+
+    def __init__(self, base=None):
+        self.base = base
+
+    def fit(self, X, y):
+        self.base_ = (self.base or build_with_url_features()).fit(X, y)
+        return self
+
+    def predict_proba(self, X):
+        from .urlfeat import features
+        proba = self.base_.predict_proba(X)
+        for i, text in enumerate(list(X)):
+            if features(text)["brand_verified_strict"]:
+                proba[i] = (1.0, 0.0)
+        return proba
