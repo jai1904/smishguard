@@ -419,25 +419,31 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       enough to measure the failure, not to fix it
 - [x] **Adversarial harness** (`reports/adversarial.md`,
       `src/smishguard/adversarial.py`, `src/smishguard/homoglyph.py`). Every
-      operator is a mutation *observed in the corpus, at the intensity
-      observed there* — counted per campaign, because one bulk operation
-      repeating a shape 12,740 times would otherwise set the intensity for
-      everybody. It did, in the first version: see the correction in section 1.
-      The headline is a single number. Two moves an attacker gets for free —
-      rewrite the prose in Cyrillic lookalikes, and register the same link
-      under `.ru` instead of `.com` — take the shipped model from **91.1% to
-      21.4%**. Neither move alone does much (85.5%, 87.3%); both keep the link
-      working; neither needs any knowledge of the model. The reason is that
-      **`com` is the only heavily-weighted feature modern phishing actually
-      contains**: it fires on 78.0% of NC State campaigns, and every other
-      feature in the model's top twenty by coefficient×idf fires on at most
-      3.0% — they are UCI-era UK spam words like `txt`, `150p` and `ringtone`.
-      Strip the prose and `com` is close to the only feature that was ever
-      doing work. Four further findings. (1) **Arm D holds 90.3% under that
-      same attack**, because `brand_mismatch` and friends read the host
-      structurally and do not care about the TLD or the surrounding prose —
-      the first hard argument for porting `urlfeat` to Swift, which makes it
-      the most costly open item here rather than a cosmetic one.
+      operator is a mutation observed in the corpus, at the intensity observed
+      there — counted per campaign, because one bulk operation repeating a
+      shape 12,740 times would otherwise set the intensity for everybody. It
+      did, in the first version: see the correction in section 1. The result
+      that needs no invented attack at all is a split of the corpus by its own
+      hosting. The shipped model's 91.1% is **96.7% on the 2,593 campaigns
+      that hand it a `.com` and 71.5% on the 736 that don't** — a 25-point gap
+      before anything is perturbed. Rewrite the prose in Cyrillic lookalikes,
+      at the intensity the five real prose campaigns use, and that second
+      stratum falls to **51.9%** while the first barely moves. There is one
+      observed instance of exactly this: a UPS campaign that homoglyphs its
+      prose and hosts on `ups-tracking.eu`, surviving at 0.713 on two
+      features out of fifty-seven. The cause is vocabulary: `com` is the only
+      feature in the model's top twenty by coefficient×idf that fires on more
+      than 3% of modern campaigns — the rest are UCI-era UK spam words (`txt`,
+      `150p`, `ringtone`). Also measured, with a TLD chosen by probing rather
+      than blindly: homoglyphed prose plus a move to `.ru` takes the shipped
+      model to 21.4%, where `.xyz`, `.io`, `.net` and `.top` leave it at
+      78–82%. Three further findings. (1) **What carries the robustness is the
+      training data, not the architecture.** On the same 814 held-out items
+      under that composite attack, retraining is worth **+58.4 points**
+      (25.3% → 83.7%) and the structural URL features a further **+6.6**
+      (→ 90.3%, p=8e-09). An earlier draft of this item credited the whole gap
+      to `urlfeat`; arm C is a bag of words with no structural feature and
+      holds 83.7%. The lever is the corpus, which is the open item below.
       (2) `confusable_word` catches 100% of the 37 ASCII capital-I campaigns
       (circularly — the selector is a subset of the detector) and **0% of the
       13 `BENDlGO` campaigns**, which are the Australian ones, and 0% of any
@@ -575,31 +581,30 @@ and read the reports before you need to answer:
     measures brand impersonation and says nothing about "Hi Mum" scams or
     generic toll texts.
 14. **How robust is it to someone trying to evade it?** Not very, and the
-    harness that says so had to be rebuilt once because its first answer was
-    an artefact. Two moves an attacker gets for free — rewrite the prose in
-    Cyrillic lookalikes, and register the link under `.ru` rather than `.com`
-    — take the shipped model from 91.1% to **21.4%**. Separately they look
-    survivable (85.5% and 87.3%); the interaction is the attack. Both keep the
-    link resolving, and neither requires knowing anything about the model.
-    The mechanism is that `com` fires on 78.0% of modern phishing campaigns
-    while every other feature in the model's top twenty by coefficient×idf
-    fires on at most 3.0% — those are UCI-era UK spam words (`txt`, `150p`,
-    `ringtone`) that modern phishing simply does not contain. So one token was
-    carrying the detection, and homoglyphing the prose leaves it alone on the
-    stand. The failure floor is p = 0.1837, the intercept, when no token is
-    known at all. **Arm D holds 90.3% under the same attack**, because the
-    structural URL features read the host rather than the words around it —
-    which turns "port `urlfeat` to Swift" from a tidy-up into the most
-    valuable open item in the project. The two mistakes I made getting here
-    are worth more than the number. First, I counted per message: a single
-    crypto operation that disguises the four letters of `USDT` accounts for
-    99.5% of the corpus's Cyrillic, so "the median attack substitutes one
-    word" was that one operation's habit, and the genuine article — prose
-    rewritten in lookalikes — is 8 messages in 5 campaigns that substitute a
-    median 50% of their words. Second, my first operator homoglyphed the URL
-    too, which no attacker can do since the link must resolve, and that alone
-    accounted for arm D "collapsing" to 74.8%. Both errors flattered the
-    model in one direction and panicked me in the other.
+    cleanest way to see it needs no attack at all. Split the corpus by its own
+    hosting: the shipped model scores **96.7%** on the campaigns that hand it
+    a `.com` and **71.5%** on the 736 that don't. Rewrite the prose in
+    Cyrillic lookalikes — at the intensity the five real prose campaigns in
+    the corpus use — and the second stratum falls to **51.9%** while the first
+    barely moves. A UPS campaign in the corpus already does exactly this,
+    hosting on `.eu`, and survives at 0.713 on two features out of
+    fifty-seven. The cause is vocabulary, not architecture: `com` is the only
+    feature in the model's top twenty by coefficient×idf that fires on more
+    than 3% of modern campaigns, because the rest are UCI-era UK SMS-spam
+    words like `txt`, `150p` and `ringtone`. Retraining on modern malicious
+    data is worth **+58.4 points** under the worst composite attack I can
+    mount, where adding the structural URL features is worth a further **+6.6**
+    — so the lever is the corpus, not the feature set. The failure floor is
+    p = 0.1837, the intercept, when no token is known at all. Three mistakes I
+    made getting here are worth more than the numbers. I counted per message,
+    so a single crypto operation disguising the four letters of `USDT` — 99.5%
+    of the corpus's Cyrillic — set the "observed intensity" for everyone, and
+    the genuine article turned out to be 8 messages in 5 campaigns that
+    substitute a median 50% of their words. My first operator homoglyphed the
+    URL too, which no attacker can do since the link must resolve, and that
+    alone accounted for arm D "collapsing" to 74.8%. And when the numbers
+    finally came out I credited the whole of arm D's advantage to the URL
+    features, having not thought to put arm C in the same table.
 15. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.

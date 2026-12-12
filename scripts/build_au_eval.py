@@ -375,6 +375,11 @@ def main() -> int:
         "recall is reading digits the training ham was stripped of."))
     w("")
 
+    # Counted in the frozen set itself, not in the corpus: the corpus-wide count
+    # of this shape is 13 campaigns, but only the ones naming a listed brand
+    # could ever reach here.
+    bendi = au_phish[au_phish["text"].str.contains(r"\b[A-Z]{2,}l[A-Z]{2,}\b", regex=True)]
+
     w("## 6. What this set cannot tell you\n")
     w("- **It measures brand impersonation only.** Membership is decided by the")
     w("  same `BRANDS` list that drives `brand_mismatch` and the override, so it")
@@ -396,16 +401,16 @@ def main() -> int:
     w("  UPS and **no Australian brand at all**. Nothing was excluded, so the gap")
     w("  is in the data, not in this set's construction - and it would reappear")
     w("  the moment such a campaign existed.")
-    w("- **It does contain an ASCII homoglyph attack, and the features miss it.**")
-    w("  The `BENDlGO` campaigns - a lowercase `l` inside an uppercase word - have")
-    w("  no Cyrillic, so all 30 messages pass the English filter, and they reach")
-    w("  this set by naming `bendigo` in `bendigo-support-id.com`. They are")
-    w("  therefore scored here, and arm C catches them on the prose. What misses")
-    w("  them is `confusable_word`, on 0 of 13 campaigns, measured in")
-    w("  `reports/adversarial.md` section 2. So this set's recall is not")
-    w("  conditional on the attacker not having tried obfuscation; it is")
-    w("  conditional on the *kind* they tried being one the text model happens to")
-    w("  survive.")
+    w(f"- **It does contain an ASCII homoglyph attack, and the features miss it.**")
+    w(f"  {len(bendi)} of these {len(au_phish)} campaigns spell a brand with a lowercase `l` inside an")
+    w("  uppercase word - `BENDlGO`. That shape has no Cyrillic, so it passes the")
+    w("  English filter, and it reaches this set by naming `bendigo` in")
+    w("  `bendigo-support-id.com`. Arm C catches both on the prose; what misses")
+    w("  them is `confusable_word`, which fires on 0 of the 13 campaigns of that")
+    w("  shape corpus-wide (`reports/adversarial.md` section 2). So this set's")
+    w("  recall is not conditional on the attacker having skipped obfuscation. It")
+    w("  is conditional on the *kind* they tried being one the text model happens")
+    w("  to survive - and on a sample of two, which settles nothing either way.")
     w(f"- **It is one-sided.** Recall on {len(au_phish):,} attack campaigns and nothing")
     w("  about precision, which is where this project's actual problem is.\n")
 

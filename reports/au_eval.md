@@ -217,15 +217,15 @@ Arm C moves +0.0 points. Small enough that the headline recall is not an artifac
   is in the data, not in this set's construction - and it would reappear
   the moment such a campaign existed.
 - **It does contain an ASCII homoglyph attack, and the features miss it.**
-  The `BENDlGO` campaigns - a lowercase `l` inside an uppercase word - have
-  no Cyrillic, so all 30 messages pass the English filter, and they reach
-  this set by naming `bendigo` in `bendigo-support-id.com`. They are
-  therefore scored here, and arm C catches them on the prose. What misses
-  them is `confusable_word`, on 0 of 13 campaigns, measured in
-  `reports/adversarial.md` section 2. So this set's recall is not
-  conditional on the attacker not having tried obfuscation; it is
-  conditional on the *kind* they tried being one the text model happens to
-  survive.
+  2 of these 184 campaigns spell a brand with a lowercase `l` inside an
+  uppercase word - `BENDlGO`. That shape has no Cyrillic, so it passes the
+  English filter, and it reaches this set by naming `bendigo` in
+  `bendigo-support-id.com`. Arm C catches both on the prose; what misses
+  them is `confusable_word`, which fires on 0 of the 13 campaigns of that
+  shape corpus-wide (`reports/adversarial.md` section 2). So this set's
+  recall is not conditional on the attacker having skipped obfuscation. It
+  is conditional on the *kind* they tried being one the text model happens
+  to survive - and on a sample of two, which settles nothing either way.
 - **It is one-sided.** Recall on 184 attack campaigns and nothing
   about precision, which is where this project's actual problem is.
 

@@ -36,8 +36,8 @@ rx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rx)
 
 from smishguard.adversarial import (  # noqa: E402
-    ASCII_HOMOGLYPH, OPERATORS, SCRIPT_HOMOGLYPH, script_mixed_word,
-    tld_swap as adv_tld_swap,
+    ASCII_HOMOGLYPH, OPERATORS, SCRIPT_HOMOGLYPH, homoglyph_script_max,
+    script_mixed_word, tld_swap as adv_tld_swap,
 )
 from smishguard.data import dedup, load_all  # noqa: E402
 from smishguard import homoglyph  # noqa: E402
@@ -270,6 +270,21 @@ def main() -> int:
     others_max = max(n for t, c, d, n in heavy if t != "com")
     n_com = feat_camp["com"]
 
+    # The model-blind version of the same finding, and the one to lead with:
+    # split the corpus by whether it hands the model a `.com` at all, and apply
+    # only the prose operator. No TLD is chosen, nothing is substituted in a
+    # link, and the strata are the corpus as collected.
+    strat = {}
+    _hg = [homoglyph_script_max(t) for t in eng_reps]
+    _raw = np.asarray(score_shipped(eng_reps)) >= THR
+    _prt = np.asarray(score_shipped(_hg)) >= THR
+    _hascom = np.array([bool(re.search(r"\.com\b", t, re.I)) for t in eng_reps])
+    for lbl, m in [("hosted on `.com`", _hascom), ("hosted anywhere else", ~_hascom)]:
+        nb, nc, pv = mcnemar(_raw[m], _prt[m])
+        strat[lbl] = {"n": int(m.sum()), "clean": _raw[m].mean(),
+                      "pert": _prt[m].mean(), "broke": nb, "p": pv}
+    n_ru = sum(1 for t in eng_reps if re.search(r"\.ru\b", t, re.I))
+
     # The escalation ladder on the one attack that shows the mechanism whole.
     truist = next((t for t in prose_reps if "uist" in t), prose_reps[0]).strip()
     ladder = [
@@ -396,8 +411,15 @@ def main() -> int:
     w("the English filter kept every Cyrillic message out of `n_tr`. `folded` applies")
     w("the inverse substitution, which is an instrument for attributing the score,")
     w("not a defence - a real defence cannot assume it knows the attacker's table.")
-    w(f"Fold coverage is exact: **0** non-ASCII letters remain in any of the")
-    w(f"{len(ticker_reps) + len(prose_reps)} representatives afterwards, so nothing below is the fold's own gaps.\n")
+    _ascii_left = re.compile(r"\b[A-Za-z]*I[a-z]{2,}\b")
+    _stacked = [t for t in prose_reps if _ascii_left.search(homoglyph.fold_lookalikes(t))]
+    w(f"Fold coverage, stated precisely: **0** non-ASCII letters remain in any of the")
+    w(f"{len(ticker_reps) + len(prose_reps)} representatives afterwards, so no cross-script substitution survives it.")
+    w(f"But {len(_stacked)} of the {len(prose_reps)} prose campaigns are **two attacks stacked**, and the fold only")
+    w("undoes the outer one: Evri writes its prose in mathematical alphanumerics")
+    w("and uses Greek capital iota for lowercase `l`, so folding yields `deIiver`,")
+    w("`pIease`, `redeIivery` - correct ASCII, and still homoglyphed. `folded` here")
+    w("therefore means *cross-script removed*, not *clean*.\n")
     w("| population | campaigns | SHIPPED recall, raw | folded | discordant | p |")
     w("|---|---:|---:|---:|---:|---:|")
     w(f"| cross-script, ticker | {len(ticker_reps)} | {t_raw.mean():.1%} | {t_fold.mean():.1%} "
@@ -435,12 +457,14 @@ def main() -> int:
     for t, c, d, n in heavy[:9]:
         w(f"| `{t}` | {c:+.2f} | {d:.2f} | {n:,} ({n/len(eng_reps):.1%}) |")
     w("")
-    w(f"`com` fires on {n_com/len(eng_reps):.1%} of campaigns. Every other feature in the top twenty")
-    w(f"fires on at most {others_max/len(eng_reps):.1%}. The rest of that list - `txt`, `uk`, `embody`, `150p`,")
-    w("`ringtone` - is UCI-era UK SMS-spam vocabulary: heavily weighted, and almost")
-    w("absent from the phishing this model is actually asked to catch. Strip the")
-    w("prose and `com` is not merely the last feature standing, it is close to the")
-    w("only one that was ever doing work.\n")
+    w(f"`com` fires on {n_com/len(eng_reps):.1%} of campaigns. It is the **only feature in the top twenty")
+    w(f"by coefficient x idf that fires on more than {others_max/len(eng_reps):.0%}** of them. The rest of that list -")
+    w("`txt`, `uk`, `embody`, `150p`, `ringtone` - is UCI-era UK SMS-spam")
+    w("vocabulary: heavily weighted, and almost absent from the phishing this model")
+    w("is actually asked to catch. That is a claim about the *heavy* features only;")
+    w("mid-weight ones do survive homoglyphing, `new` (+3.21) and `for` (+2.11) in")
+    w("over 60% of campaigns, which is why what follows is a large effect rather")
+    w("than a total collapse.\n")
     w("So here is the ladder, on the Truist message:\n")
     w("| variant | p(scam) |")
     w("|---|---:|")
@@ -478,31 +502,83 @@ def main() -> int:
     w(f"**both costs {100*(sc['clean']-sc['pert']):.1f} points: {sc['clean']:.1%} to {sc['pert']:.1%}**, {sc['broke']} campaigns broken, p = {sc['p']:.3g}.")
     w("The interaction is the whole story. Neither half is damaging on its own,")
     w("because either one alone leaves the model something to read; together they")
-    w("leave it nothing. And both halves are free, and both keep the link working.\n")
-    dc = row("D", "prose + tld_swap")
-    sm = next(r for r in rows if r["model"].endswith("arms' holdout")
-              and "prose + tld_swap" in r["op"])
-    w("**And this is the first measurement in the project that argues for shipping")
-    w(f"the URL features.** On the same {sm['n']:,} held-out items, under the same mountable")
-    w(f"attack, arm D holds {dc['pert']:.1%} and the shipped text-only model holds {sm['pert']:.1%} - from")
-    w(f"clean recalls of {dc['clean']:.1%} and {sm['clean']:.1%}. (The {sc['pert']:.1%} in the table's top block is the")
-    w("same model on its own larger denominator; the two are not comparable, which")
-    w("is why this row exists.) The reason is exactly the one that made")
-    w("the unmountable row look so bad: `brand_mismatch`, `domain_has_hyphen` and")
-    w("`brand_in_subdomain` read the host *structurally*, so they do not care which")
-    w("TLD it ends in or that the prose around it is unreadable. A bag of words has")
-    w("one way to see a URL and arm D has several. Nothing from arms D or E is")
-    w("shipped - `urlfeat` was never ported to Swift - and on this evidence that is")
-    w("the most costly open item in the project, not the cosmetic one it looked like.\n")
+    w("leave it nothing. Both keep the link resolving, and neither costs anything")
+    w("to mount.\n")
     w("The mechanism, measured rather than assumed: after the prose is substituted,")
     w(f"`com` is the single surviving heavy feature in {n_com/len(eng_reps):.0%} of campaigns, and section 3a")
     w("shows it is the only heavy feature most of them ever had. Replace it and the")
-    w("median score falls to")
-    w("either side of the threshold depending on the replacement's own weight -")
-    w("`.xyz` (coefficient +0.31) lands at a median 0.526 and holds 78.3% recall,")
-    w("`.ru` (coefficient -0.18) lands at 0.476 and holds 21.4%. Two TLDs with")
-    w("*identical* idf, 57 points of recall apart. The robustness was riding on one")
-    w("token's coefficient the whole time.\n")
+    w("median score lands either side of the threshold depending on the")
+    w("replacement's own weight, and the spread is the point:")
+    w("`.top` 82.5%, `.net` 80.4%, `.io` 78.8%, `.xyz` 78.3%, `.ru` 21.4%.")
+    w("`.xyz` (coefficient +0.31) sits at a median 0.526 and `.ru` (-0.18) at 0.476:")
+    w("identical idf, 57 points of recall apart, because after homoglyphing the")
+    w("scores pile up on the threshold and one token decides them.\n")
+    w(f"**So `.ru` is the probed answer, not the typical one.** Only {n_ru} of the {len(eng_reps):,}")
+    w(f"campaigns here are actually hosted on `.ru` ({n_ru/len(eng_reps):.2%}); what this corpus grounds")
+    w(f"is that {strat['hosted anywhere else']['n']:,} campaigns ({strat['hosted anywhere else']['n']/len(eng_reps):.0%}) are hosted somewhere other than")
+    w("`.com`. (That count is of hosts; the 78% above is of campaigns in which the")
+    w("analyzer emits a `com` token at all, which is a slightly different and")
+    w("slightly larger set. Both are reported because the two questions differ.)")
+    w("Mounting the move is free, but *finding* the best TLD takes an attacker a")
+    w("handful of test messages, so the 21.4% row belongs to an attacker who")
+    w("probes, and the row above it to one who does not. The figure that needs")
+    w("neither is next.\n")
+    w("### 3c. The same finding without choosing a TLD\n")
+    w("Split the corpus by whether it hands the model a `.com` at all, apply only")
+    w("the prose operator, and nothing is chosen by anybody: the strata are the")
+    w("corpus as collected, and no link is touched.\n")
+    w("| shipped model, campaigns... | n | recall clean | after prose homoglyph | broke | p |")
+    w("|---|---:|---:|---:|---:|---:|")
+    for lbl, d in strat.items():
+        w(f"| {lbl} | {d['n']:,} | {d['clean']:.1%} | {d['pert']:.1%} | {d['broke']} | {d['p']:.3g} |")
+    w("")
+    sc_com, sc_oth = strat["hosted on `.com`"], strat["hosted anywhere else"]
+    w(f"**This is the result to take away.** The shipped model's headline {_raw.mean():.1%} is")
+    w(f"{sc_com['clean']:.1%} on the campaigns that give it a `.com` and {sc_oth['clean']:.1%} on the {sc_oth['n']:,} that")
+    w("do not - a 25-point gap *before any attack at all*. Homoglyph the prose and")
+    w(f"that second stratum falls to {sc_oth['pert']:.1%}, while the first barely moves ({sc_com['pert']:.1%}).")
+    w("Nothing here is synthesised except the substitution itself, at the intensity")
+    w("the five real prose campaigns use.\n")
+    w("And there is one observed instance of the full composite, which is worth more")
+    w("than the ladder: the UPS campaign in section 3a homoglyphs its prose *and*")
+    w("hosts on `ups-tracking.eu`, where `eu` is out of vocabulary entirely. It")
+    w("survives at 0.713 - on `00` and `https`, two features of fifty-seven. One")
+    w("campaign proves nothing, but it is the attack, mounted, by someone else.\n")
+
+    dc = row("D", "prose + tld_swap")
+    sm = next(r for r in rows if r["model"].endswith("arms' holdout")
+              and "prose + tld_swap" in r["op"])
+    cc = row("C", "prose + tld_swap")
+    nb_cd, nc_cd, p_cd = mcnemar(
+        np.asarray(scores("C (text only)", [adv_tld_swap(homoglyph_script_max(t))
+                                            for t in held["arms C/D/E"]])) >= THR,
+        np.asarray(scores("D (+ URL features)", [adv_tld_swap(homoglyph_script_max(t))
+                                                 for t in held["arms C/D/E"]])) >= THR)
+    w("### 3d. What actually carries the robustness, and it is not the URL features\n")
+    w(f"On the same {sm['n']:,} held-out items under the composite attack:\n")
+    w("| model | recall | gained over the row above |")
+    w("|---|---:|---|")
+    w(f"| SHIPPED artifact (text only, corpus-era vocabulary) | {sm['pert']:.1%} | - |")
+    w(f"| C (text only, retrained with modern malicious) | {cc['pert']:.1%} | +{100*(cc['pert']-sm['pert']):.1f} points |")
+    w(f"| D (C + structural URL features) | {dc['pert']:.1%} | +{100*(dc['pert']-cc['pert']):.1f} points |")
+    w("")
+    w(f"**The training data is worth {100*(cc['pert']-sm['pert']):.0f} points and the URL features {100*(dc['pert']-cc['pert']):.1f}.** An earlier")
+    w("version of this section credited the whole gap to `urlfeat` and called")
+    w("porting it to Swift the most costly open item in the project. That was wrong")
+    w("in the same way as everything else this report has had to correct: a")
+    w("difference attributed to the thing I happened to be looking at. Arm C is a")
+    w(f"bag of words with no structural feature at all, and it holds {cc['pert']:.1%} where the")
+    w(f"shipped bag of words holds {sm['pert']:.1%}. What fails under this attack is not the")
+    w("architecture - it is a vocabulary learned from 2002-era UK SMS spam.\n")
+    w("The URL features are still a real improvement, and paired testing says so:")
+    w(f"C and D disagree on {nb_cd + nc_cd} campaigns, {nc_cd} of them caught only by D, p = {p_cd:.3g}.")
+    w("`brand_mismatch`, `domain_has_hyphen` and `brand_in_subdomain` read the host")
+    w("structurally, so they are indifferent to the TLD and to unreadable prose")
+    w(f"around them. But {100*(dc['pert']-cc['pert']):.1f} points is a refinement, not a rescue. On this")
+    w("evidence the lever is the training corpus, which points at the open item")
+    w("already on the roadmap - Australian benign data in training - rather than at")
+    w("a Swift port. Arm C is not shippable as it stands: 48.3% false positives on")
+    w("the Australian 58.\n")
     w("Three further results worth recording:\n")
     w("**The unmountable row is a bound, not an attack.** Substituting inside the URL")
     w(f"as well collapses the shipped model to {row('SHIPPED', 'NOT mountable')['pert']:.1%}. No attacker can do this with")
