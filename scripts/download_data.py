@@ -21,6 +21,7 @@ MENDELEY_CSV = (
     "https://data.mendeley.com/public-files/datasets/vmg875v4xs/files/"
     "f167b0a7-c411-45d4-9cbc-ee06c3b42753/file_downloaded"
 )
+NCSU_BASE = "https://raw.githubusercontent.com/wspr-ncsu/sms-phishing/main"
 
 UA = {"User-Agent": "smishguard-research/0.1 (academic dataset fetch)"}
 
@@ -63,16 +64,34 @@ def get_mendeley() -> None:
     fetch(MENDELEY_CSV, out / "Dataset_10191.csv")
 
 
+def get_ncsu() -> None:
+    """NC State SMS gateway phishing release. MIT licensed - the only corpus
+    here with unambiguous terms. Backs Nahapetyan et al., "On SMS Phishing
+    Tactics and Infrastructure", IEEE S&P 2024.
+
+    NOTE: the published CSV header names 6 columns but every row has 7 fields.
+    Read it with an explicit schema or every column shifts. See
+    scripts/audit_ncsu.py. The file also carries recipient phone numbers,
+    which that script drops on load and never stores.
+    """
+    print("[ncsu] SMS gateway phishing, IEEE S&P 2024 (MIT)")
+    out = RAW / "ncsu"
+    fetch(f"{NCSU_BASE}/LICENSE", out / "LICENSE")
+    fetch(f"{NCSU_BASE}/phishing_messages.csv", out / "phishing_messages.csv")
+
+
 def main() -> int:
     RAW.mkdir(parents=True, exist_ok=True)
-    for fn in (get_uci, get_mendeley):
+    for fn in (get_uci, get_mendeley, get_ncsu):
         try:
             fn()
         except Exception as e:  # noqa: BLE001 - report and continue
             print(f"  !! {fn.__name__} failed: {type(e).__name__}: {e}", file=sys.stderr)
-    print("\nManual-action sources (not auto-fetchable as of 2026-12-01):")
+    print("\nManual-action sources (not auto-fetchable as of 2026-12-12):")
     print("  - Smishtank (smishtank.com/dataset -> HTTP 404); contact authors of arXiv:2402.18430")
     print("  - IMC 2025 'Fishing for Smishing' (github.com/reportsmishing/Smish -> 404/private)")
+    print("  Mirrors of both exist in github.com/MarazMia/SMISH_DT, which carries")
+    print("  NO licence and republishes other people's data. Deliberately not used.")
     return 0
 
 

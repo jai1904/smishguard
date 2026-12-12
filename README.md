@@ -271,9 +271,12 @@ detection. Calling it the latter would overstate it. Missing:
   chat-vs-bulk, not legitimate-vs-fraud. See `reports/personal_fp_audit.md`.
 - **Realistic base rates.** Mendeley is balanced 1:1:1; real smishing is rare.
 
-Sources checked and *not* auto-fetchable as of 2026-12-01: `smishtank.com/dataset`
-→ HTTP 404, and the IMC 2025 "Fishing for Smishing" repo → 404/private. The
-Mendeley licence has not been verified — check the landing page before reuse.
+Sources checked and *not* auto-fetchable as of 2026-12-12: `smishtank.com/dataset`
+→ HTTP 404, and the IMC 2025 "Fishing for Smishing" repo → 404/private. Mirrors
+of both sit in `github.com/MarazMia/SMISH_DT`, which carries **no licence** and
+republishes other people's data; deliberately not used. The Mendeley licence
+has not been verified — check the landing page before reuse. The NC State
+corpus added on 2026-12-12 is **MIT**, the only unambiguous terms here.
 
 ## Layout
 
@@ -298,6 +301,7 @@ scripts/
   extract_personal_sms.py  private phone corpus -> data/raw/ (gitignored)
   audit_personal_fp.py -> reports/personal_fp_audit.md
   retrain_with_real_ham.py -> reports/retrain.md
+  audit_ncsu.py        -> reports/ncsu_audit.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
 ```
 
@@ -331,9 +335,13 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       and it does not work.** False positives collapse (65% → 0.7%) but the
       model then misses *all six* modern Australian scam probes. See
       `reports/retrain.md`
-- [ ] Modern *malicious* evaluation set — **now the blocking item.** The
-      phone yielded one scam message, and the retraining result shows no
-      amount of benign data substitutes for labelled modern smishing
+- [x] Modern *malicious* corpus sourced and audited — NC State's SMS gateway
+      phishing release (IEEE S&P 2024, **MIT licensed**): 3,329 distinct
+      English campaigns from 2022–23, zero overlap with UCI or Mendeley.
+      See `reports/ncsu_audit.md`
+- [ ] Retrain on the three-way set: corpus + real benign + modern malicious.
+      This is the first configuration with a labelled example of the
+      distinction the model actually needs to learn
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
 - [ ] Transformer fine-tune, compared on F1 / latency / size
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
