@@ -349,19 +349,19 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       are junked. See `reports/retrain.md`
 - [x] Structural URL features (`src/smishguard/urlfeat.py`) — brand-domain
       verification, shorteners, subdomain depth, homoglyphs, all offline.
-      Australian false positives 48.3% → **34.5%**, recall 97.9%. Helps,
+      Australian false positives 48.3% → **34.5%**, recall 97.6%. Helps,
       nowhere near enough
 - [x] Let structure overrule text (`StructuralOverride`) — hypothesis
       confirmed. Australian false positives 34.5% → **22.4%** at **no cost to
-      recall** (97.9%), and the "brand verified yet still flagged" category
+      recall** (97.6%), and the "brand verified yet still flagged" category
       went from 10 to **0**. The override is one-directional: it can only
       clear a message, never condemn one
 - [x] Widen the brand allowlist, 28 → **66 brands / 82 domains**, enumerated
       by sector rather than by reading which test messages failed. **Changed
       the Australian figure by nothing**, and that is the informative result:
-      of the 14 remaining failures, 6 carry no URL and 8 point at marketing
-      shorteners and SaaS tenants, never the sender's own domain. Only one is
-      a missing brand
+      of the 13 remaining failures, 5 carry no URL and 8 point at marketing
+      shorteners and SaaS tenants, never the sender's own domain — none is on
+      an allowlisted brand domain
 - [x] Use the sender ID (`src/smishguard/sender.py`) — measured, and the
       answer is mostly no. Sender format alone separates my legitimate
       messages from the modern malicious corpus at **89.0% balanced
@@ -372,31 +372,37 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       defensible use is a rule taken from regulation rather than from the
       data — under the ACMA SMS Sender ID Register, in force since 1 July
       2026, *brand named in the body + raw phone number as sender* is a claim
-      to an identity that is not in the register. It reaches **16.1%** of the
-      192 Australian-targeted campaigns in the corpus, and its
+      to an identity that is not in the register. It reaches **16.3%** of the
+      184 Australian-targeted campaigns in the corpus, and its
       false-positive cost is **unmeasurable with this corpus** — the only
       format it fires on is the one that was filtered out. Left unshipped,
-      and not only for that: 65.1% of those campaigns impersonated an
+      and not only for that: 64.7% of those campaigns impersonated an
       Australian brand *from an alphanumeric sender ID*, so the format that
-      looks most trustworthy is the one attackers used most, and 25.0% rotate
+      looks most trustworthy is the one attackers used most, and 25.5% rotate
       format mid-campaign. The sender may only ever raise suspicion, never
       clear a message — the mirror of the URL override.
       See [`reports/sender.md`](reports/sender.md)
 - [x] A held-out **Australian evaluation set** (`reports/au_eval.md`). The
-      modern malicious corpus turned out to contain **192 campaigns
+      modern malicious corpus turned out to contain **184 campaigns
       impersonating Australian institutions** — CommBank, ANZ, Bendigo,
-      myGov, ATO, NAB, AusPost — which had been sitting in *training*, where
-      they measured nothing. Pulled out, frozen by sha256 manifest
-      (`data/eval/au_campaigns.json`), and excluded from every arm. First
-      real Australian recall number the project has: the **shipped model
-      catches 89.1%** [83.9–92.7] of Australian attacks it has never seen,
-      arm C **96.9%**. Arms D and E do *not* beat C here — overlapping
-      Wilson intervals at n=192 — so the URL features and override cost
-      nothing in recall but add none either; their value is the
+      myGov, ATO, NAB, AusPost, Westpac — which had been sitting in
+      *training*, where they measured nothing. Pulled out, excluded from
+      every arm, and frozen by a sha256 manifest
+      (`data/eval/au_campaigns.json`) that the script **verifies and aborts
+      on** rather than silently rewriting. First real Australian recall
+      figure the project has: the model **actually on the phone catches
+      92.4%** [87.6–95.4] of Australian attacks it has never seen, arm C
+      **96.7%**. Arms D and E do *not* beat C — they disagree with it on 7
+      campaigns, 4 one way and 3 the other, exact McNemar p = 1.00, and
+      quoting the net of one would have hidden that — so the features cost
+      nothing in recall and add none either; their value is the
       false-positive side. Checked for leakage against all three sources
-      (none from the legacy corpora; 23 campaigns are kit-reuse siblings of
-      non-AU NC State ones, and recall holds on the 169 that aren't) and for
-      the redaction asymmetry (no decision flips)
+      (zero campaigns nearest the legacy corpora; 20 are kit-reuse siblings
+      of non-AU NC State ones, and recall holds on the 164 that aren't) and
+      for the redaction asymmetry (148 of 184 texts altered, zero decision
+      flips). Two review-caught construction bugs are written up in the
+      report: DoorDash counted as Australian, and 7 campaigns scored on text
+      naming no Australian institution at all
 - [ ] Australian benign data in *training*. 58 hand-checked messages is
       enough to measure the failure, not to fix it
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
@@ -437,11 +443,11 @@ and read the reports before you need to answer:
 6. **So fix it by training on the real benign messages?** Tried it, and it
    fails in the opposite direction. False positives drop from 65% to 0.7% —
    and the model then misses all six modern Australian scam probes and catches
-   only 5.4% of real modern phishing. It learned that bulk SMS is legitimate,
+   only 5.6% of real modern phishing. It learned that bulk SMS is legitimate,
    not how to tell legitimate bulk from fraudulent bulk.
 7. **What finally worked, and why is it still not enough?** Adding a real
    modern malicious corpus (MIT-licensed, IEEE S&P 2024) alongside the real
-   benign one: recall on modern phishing 5.4% → **97.0%**, false positives
+   benign one: recall on modern phishing 5.6% → **97.0%**, false positives
    1.8%, corpus F1 restored to 0.953. But it still junks **48.3%** of the
    hand-verified Australian messages, and the errors are all courier and
    account notices — the flows the phishing impersonates. A real delivery
@@ -449,7 +455,7 @@ and read the reports before you need to answer:
    the sender and the domain, not the text.
 8. **You added URL features — did that fix it?** Partly: Australian false
    positives went 48.3% → 34.5%. The interesting part is why it didn't fix
-   more. In 10 of the 24 remaining failures `brand_verified` is set — the
+   more. In 7 of the 20 remaining failures `brand_verified` is set — the
    model can see the link really is registered to the brand the message
    names, and flags it regardless. One binary feature loses to ~23,000
    TF-IDF dimensions in a feature union. More features won't help; the
@@ -491,25 +497,28 @@ and read the reports before you need to answer:
     alphanumeric IDs at all. What's left is a rule from regulation rather than
     from data — under the ACMA Sender ID Register, "brand in the body, raw
     number as sender" claims an unregistered identity — and it reaches only
-    16.1% of Australian-targeted campaigns, because 65.1% of them impersonated
+    16.3% of Australian-targeted campaigns, because 64.7% of them impersonated
     a brand *from an alphanumeric ID*. So the sender may only raise suspicion,
     never clear a message.
 13. **Do you have any real Australian attack data?** Yes, and I had it
-    without knowing. The NC State corpus is US-collected, but 192 of its
+    without knowing. The NC State corpus is US-collected, but 184 of its
     campaigns impersonate Australian institutions — CommBank, ANZ, Bendigo,
     myGov, ATO. They were in my training set, measuring nothing. Pulling them
-    out gave the project its first honest Australian recall figure: the
-    shipped model catches **89.1%** of Australian attacks it has never seen,
-    and the retrained arm C gets 96.9%. Three things made it a real test
+    out gave the project its first honest Australian recall figure: the model
+    on the phone catches **92.4%** of Australian attacks it has never seen,
+    and the retrained arm C gets 96.7%. Three things made it a real test
     rather than a flattering one. A campaign counts as Australian if *any*
-    member names a brand, because in 14 of them only some do and flagging
-    just the representative would have left near-duplicate siblings in
-    training. They were removed *after* the split, so the rest of the holdout
-    stayed comparable. And the set is frozen by a hash manifest, so editing
-    the brand list can't silently change what I'm testing on. The honest
-    limit: membership is decided by the same brand list that drives the URL
-    features, so it measures brand impersonation and says nothing about
-    "Hi Mum" scams or generic toll texts.
+    member names a brand, because in some only a few do and flagging just the
+    representative would have left near-duplicate siblings in training. They
+    were removed *after* the split, so the rest of the holdout stayed
+    comparable. And the manifest is *verified*, not rewritten, so editing the
+    brand list aborts the run instead of quietly changing what I test on. Two
+    bugs got caught in review, both worth knowing: I was scoring arm A and
+    calling it "the shipped model" when the two differ by 4 points, and my
+    "Australian" brand list included DoorDash. The honest limit: membership is
+    decided by the same brand list that drives the URL features, so it
+    measures brand impersonation and says nothing about "Hi Mum" scams or
+    generic toll texts.
 14. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.

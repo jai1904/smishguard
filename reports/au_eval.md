@@ -5,15 +5,15 @@ in the manifest._
 
 ## 1. What it is
 
-The **192 Australian-targeted campaigns** found inside the NC State corpus:
+The **184 Australian-targeted campaigns** found inside the NC State corpus:
 every campaign with at least one member naming an Australian institution.
 Finding them in a US-collected set was not expected. They are the only real
 Australian attack data this project has, and until now they sat in the
 training data, where they measured nothing.
 
-One representative per campaign, matching how NC State is used in training,
-so a 2,000-variant campaign counts once. The negatives are kept separate
-(section 3).
+One representative per campaign, so a 2,000-variant campaign counts once,
+matching how it is counted everywhere else in this project. The negatives
+are kept separate (section 3).
 
 Construction, and the three places it could have gone wrong:
 
@@ -25,39 +25,78 @@ Construction, and the three places it could have gone wrong:
    `n_te` after `grouped_split`, not before, so the non-AU holdout is the
    same campaigns as the previous run minus its AU members and the deltas in
    `reports/retrain.md` stay interpretable.
-3. **Frozen by hash.** `data/eval/au_campaigns.json` stores sha256 of every
-   member's normalised text. The set is defined by that manifest, not by
-   re-running the brand list, so editing `BRANDS` later cannot silently
-   change test membership. Threshold stays at 0.50 and nothing is tuned here.
+3. **Frozen by hash, and the hash is checked.** `data/eval/au_campaigns.json`
+   stores sha256 of every member's normalised text. The script *verifies*
+   against it and aborts if membership moved, naming the campaigns added or
+   removed; rewriting it takes an explicit `--freeze`. A manifest silently
+   regenerated on every run would record drift instead of catching it.
+   Threshold stays at 0.50 and nothing is tuned on this set.
+
+Two corrections this set needed before it measured anything, both found by
+review rather than by the code:
+
+- **DoorDash is not an Australian institution.** The first version derived
+  "Australian" by subtracting a hand-list of global brands from `BRANDS`, and
+  that list missed `doordash`, `airbnb`, `aramex`, `tnt`, `vodafone`, `ing`
+  and `kmart` - so US DoorDash phishing counted as Australian-targeted. The
+  rule is now explicit: only unambiguously Australian institutions count, and
+  a brand with a large Australian arm but a global name is excluded because a
+  text saying "Vodafone" could target a dozen countries. That leaves
+  43 of 66 brands, and removed 8 campaigns from this set.
+- **The scored text has to name the institution.** `load_ncsu` keeps an
+  arbitrary first member per campaign; combined with "any member names one"
+  that left 7 campaigns being scored on text naming nothing Australian. The
+  representative is now the first member that actually names one. Membership
+  still uses "any member", which is what keeps siblings out of training.
+
+A by-product worth recording: those 7 are real Australian attacks that the
+brand matcher cannot see. One writes **BENDlGO** with a lowercase L for the
+I; others bury the brand inside a hostname (`help-liveanzsupport.com`,
+`cba.au-support8`) where a word-boundary match cannot reach, and `cba` -
+Commonwealth Bank's commonest abbreviation - is not in `BRANDS` at all. Their
+siblings gave them away here. Nothing is added to the allowlist on the
+strength of it, because picking entries by reading test failures is the
+mistake the allowlist was deliberately built to avoid; it is logged for the
+adversarial harness instead.
 
 ## 2. Recall, with intervals
 
-Wilson 95% intervals, because n=192 and the arms are close enough that the
-interval decides whether a gap is real:
+Wilson 95% intervals, because n=184 is small enough that a few campaigns move
+the point estimate a long way:
 
 | arm | caught | recall | 95% CI |
 |---|---:|---:|---|
-| A. corpus only (shipped recipe) | 171/192 | 89.1% | 83.9% – 92.7% |
-| B. + real benign SMS | 43/192 | 22.4% | 17.1% – 28.8% |
-| C. + benign + modern malicious | 186/192 | 96.9% | 93.4% – 98.6% |
-| D. C + structural URL features | 185/192 | 96.4% | 92.7% – 98.2% |
-| E. D + verified-brand override | 185/192 | 96.4% | 92.7% – 98.2% |
+| SHIPPED artifact (artifacts/model.json) | 170/184 | 92.4% | 87.6% – 95.4% |
+| A. corpus only (shipped recipe) | 163/184 | 88.6% | 83.2% – 92.4% |
+| B. + real benign SMS | 43/184 | 23.4% | 17.8% – 30.0% |
+| C. + benign + modern malicious | 178/184 | 96.7% | 93.1% – 98.5% |
+| D. C + structural URL features | 177/184 | 96.2% | 92.4% – 98.1% |
+| E. D + verified-brand override | 177/184 | 96.2% | 92.4% – 98.1% |
 
-**The shipped model catches 89.1% of real Australian attacks it has never
-seen.** That is the most encouraging number in the project, and it is also
-the one most likely to be misread, so: it is recall only. The same model
-flags 81% of the hand-verified legitimate Australian messages. It is not a
-good filter; it is an aggressive one that happens to be right about these.
+**The model actually on the phone catches 92.4% of real Australian attacks it
+has never seen.** That row is `artifacts/model.json`, not arm A. The two are
+different models and it matters: arm A is the shipped *recipe* refit on an 80%
+split and scores 88.6%, and the artifact disagrees with it on one AU probe
+too. Quoting arm A as "shipped" would have been wrong by 4 points.
 
-Arms D and E (96.4%) do not beat arm C (96.9%) here - the intervals
-overlap almost entirely. The URL features and the override were built to cut
-false positives, and `reports/retrain.md` shows they do. This set confirms
-they cost nothing in recall; it does not show them adding any.
+The encouraging number needs its other half said out loud: the same artifact
+flags 84.5% of the hand-verified legitimate Australian messages. It is
+not a good filter, it is an aggressive one that happens to be right about
+these. Recall without precision is half a result.
+
+Arms D and E do not beat arm C here. Because every arm is scored on the same
+184 campaigns the intervals are dependent, so the test is McNemar on the
+discordant pairs, not overlapping bounds: C and D disagree on 7 campaigns
+(C caught 4, D caught 3), exact p = 1.00. No evidence of a difference.
+The URL features and the override were built to cut false positives, and
+`reports/retrain.md` shows they do. This set says they cost nothing in recall;
+it does not say they add any.
 
 ## 3. The negatives stay separate, deliberately
 
 | arm | flags of the 58 legitimate AU messages |
 |---|---:|
+| SHIPPED artifact (artifacts/model.json) | 84.5% |
 | A. corpus only (shipped recipe) | 81.0% |
 | B. + real benign SMS | 6.9% |
 | C. + benign + modern malicious | 48.3% |
@@ -80,12 +119,12 @@ set:
 
 | max cosine to any training message | campaigns |
 |---|---:|
-| 0.0 – 0.3 | 88 (45.8%) |
-| 0.3 – 0.5 | 81 (42.2%) |
-| 0.5 – 0.7 | 18 (9.4%) |
-| 0.7 – 1.0 | 5 (2.6%) |
+| 0.0 – 0.3 | 84 (45.7%) |
+| 0.3 – 0.5 | 80 (43.5%) |
+| 0.5 – 0.7 | 16 (8.7%) |
+| 0.7 – 1.0 | 4 (2.2%) |
 
-Median 0.309, max 0.772. **5 campaigns at or above
+Median 0.310, max 0.772. **4 campaigns at or above
 0.70**, the project's near-duplicate threshold.
 
 Every one of them is nearest to another **NC State** campaign, not to the
@@ -95,7 +134,7 @@ legacy corpus or the personal ham:
 |---|---:|---:|
 | UCI/Mendeley corpus | 0 | 0 |
 | personal ham | 0 | 0 |
-| NC State, non-AU | 5 | 23 |
+| NC State, non-AU | 4 | 20 |
 
 So the legacy corpora are not leaking into this set at all. What is
 happening is **kit reuse across brands**: the same template with a
@@ -105,25 +144,26 @@ while this check fits one on the training set, and a 0.70 threshold is
 vectoriser-dependent. Neither measurement is wrong; they are different
 vocabularies.
 
-The band that matters is 0.50-0.70: **18 campaigns (9.4%)**. Those are
+The band that matters is 0.50-0.70: **16 campaigns (8.7%)**. Those are
 not leakage, but they are the same attacker kit with a different brand
 swapped in, and their siblings are still in training. Recall on them is
 partly template recognition. The figure is reported rather than removed,
 because an attacker reusing a kit across brands is a real deployment
 condition, not an artifact.
 
-Recall on the **169 campaigns below 0.50** - no template relative
+Recall on the **164 campaigns below 0.50** - no template relative
 anywhere in training - is the conservative figure:
 
 | arm | recall, all 192 | recall, clean subset |
 |---|---:|---:|
-| A. corpus only (shipped recipe) | 89.1% | 89.9% |
-| B. + real benign SMS | 22.4% | 22.5% |
-| C. + benign + modern malicious | 96.9% | 97.0% |
-| D. C + structural URL features | 96.4% | 95.9% |
-| E. D + verified-brand override | 96.4% | 95.9% |
+| SHIPPED artifact (artifacts/model.json) | 92.4% | 92.7% |
+| A. corpus only (shipped recipe) | 88.6% | 89.6% |
+| B. + real benign SMS | 23.4% | 23.2% |
+| C. + benign + modern malicious | 96.7% | 97.0% |
+| D. C + structural URL features | 96.2% | 95.7% |
+| E. D + verified-brand override | 96.2% | 95.7% |
 
-Arm C holds at 97.0% and the shipped arm A at 89.9%, so the headline is not
+Arm C holds at 97.0% and the shipped arm A at 89.6%, so the headline is not
 resting on template relatives.
 
 ## 5. The redaction asymmetry, measured
@@ -134,17 +174,18 @@ The private ham went through `redact()`, which strips amounts and runs of
 phishing is full of them. So the eval set is re-scored with the *same*
 stripping applied:
 
-The stripping alters **148 of 192** texts, so the check bites. A row of
+The stripping alters **141 of 184** texts, so the check bites. A row of
 zeroes in the delta column would otherwise look like a broken test, hence
 the mean probability shift and flip count alongside it:
 
 | arm | recall | stripped | delta | mean abs dp | max dp | decisions flipped |
 |---|---:|---:|---:|---:|---:|---:|
-| A. corpus only (shipped recipe) | 89.1% | 89.1% | +0.0 pp | 0.0018 | 0.048 | 0 |
-| B. + real benign SMS | 22.4% | 22.4% | +0.0 pp | 0.0028 | 0.110 | 0 |
-| C. + benign + modern malicious | 96.9% | 96.9% | +0.0 pp | 0.0041 | 0.121 | 0 |
-| D. C + structural URL features | 96.4% | 96.4% | +0.0 pp | 0.0017 | 0.117 | 0 |
-| E. D + verified-brand override | 96.4% | 96.4% | +0.0 pp | 0.0017 | 0.117 | 0 |
+| SHIPPED artifact (artifacts/model.json) | 92.4% | 92.9% | +0.5 pp | 0.0013 | 0.039 | 1 |
+| A. corpus only (shipped recipe) | 88.6% | 88.6% | +0.0 pp | 0.0017 | 0.048 | 0 |
+| B. + real benign SMS | 23.4% | 23.4% | +0.0 pp | 0.0029 | 0.110 | 0 |
+| C. + benign + modern malicious | 96.7% | 96.7% | +0.0 pp | 0.0035 | 0.110 | 0 |
+| D. C + structural URL features | 96.2% | 96.2% | +0.0 pp | 0.0016 | 0.105 | 0 |
+| E. D + verified-brand override | 96.2% | 96.2% | +0.0 pp | 0.0016 | 0.105 | 0 |
 
 One caveat on this check: these texts also carry multi-space padding, and
 matching the ham pipeline means collapsing that too, so the perturbation is
@@ -172,7 +213,7 @@ Arm C moves +0.0 points. Small enough that the headline recall is not an artifac
 
 ## 7. What arm C still misses
 
-6 of 192 campaigns, by institution named:
+6 of 184 campaigns, by institution named:
 
 | named | missed |
 |---|---:|
@@ -180,12 +221,10 @@ Arm C moves +0.0 points. Small enough that the headline recall is not an artifac
 | auspost | 1 |
 | ato, mygov | 1 |
 
-Their p(scam) runs 0.196 to 0.496, median 0.459, against a
+Their p(scam) runs 0.202 to 0.496, median 0.458, against a
 0.50 threshold. 5 of the 6 sit above 0.40, so most are near-misses
-rather than confident clears, but catching every one would mean dropping the
-threshold to 0.20 - and `reports/threshold.md` already measures what
-that costs on the false-positive side, which is far more than six campaigns
-are worth. Worth naming what they are, though: mostly
-myGov, which is the one institution here whose scam text reads like its
-genuine text - a notice to sign in and check your details.
+rather than confident clears, and catching every one would mean dropping the
+threshold to 0.20. What that would cost on the false-positive side is
+not measured here - `reports/threshold.md` swept the shipped model, not arm C -
+so the trade is unpriced rather than rejected.
 

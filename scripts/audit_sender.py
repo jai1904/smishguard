@@ -25,7 +25,7 @@ from smishguard.sender import (  # noqa: E402
     brands_claimed, sender_kind, unregistered_brand_claim,
 )
 from smishguard.near_dup import semantic_groups  # noqa: E402
-from smishguard.urlfeat import BRANDS  # noqa: E402
+from smishguard.urlfeat import AU_BRANDS  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data/raw/ncsu/campaigns.json"
@@ -39,15 +39,7 @@ OUT = ROOT / "reports/sender.md"
 COLS = ["idx", "objectID", "destination", "message", "sender", "time", "error_in_time"]
 ORDER = [ALPHANUMERIC, SHORTCODE, LONG_NUMBER, EMPTY]
 
-# Brands in urlfeat.BRANDS that are global consumer names rather than
-# Australian institutions. Used only to split reporting: a US corpus
-# impersonating Amazon says nothing about Australian sender-ID practice,
-# whereas one impersonating CommBank does.
-GLOBAL = {"apple", "amazon", "netflix", "paypal", "google", "microsoft", "facebook",
-          "instagram", "whatsapp", "uber", "spotify", "ebay", "dhl", "fedex", "ups",
-          "usps", "coinbase", "binance", "linkedin", "twitter", "x", "tiktok",
-          "dropbox", "adobe", "steam", "playstation", "xbox"}
-AU_BRANDS = {b for b in BRANDS if b not in GLOBAL}
+
 
 
 def pct(n: int, d: int) -> str:

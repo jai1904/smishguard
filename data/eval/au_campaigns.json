@@ -1,8 +1,8 @@
 {
  "description": "smishguard Australian-targeted evaluation set. sha256 of normalised text; no message text is stored.",
  "source": "NC State sms-phishing corpus (MIT), 2022-05 to 2023-06",
- "n_campaigns": 192,
- "n_members": 651,
+ "n_campaigns": 184,
+ "n_members": 633,
  "threshold": 0.5,
  "seed": 42,
  "campaigns": [
@@ -75,30 +75,8 @@
    ]
   },
   {
-   "campaign": 31,
-   "representative_sha256": "072fdc50a2d1d3a42968a77cf24e3ab5624ccf586b2a419e0652949e85a1eb14",
-   "n_members": 7,
-   "member_sha256": [
-    "072fdc50a2d1d3a42968a77cf24e3ab5624ccf586b2a419e0652949e85a1eb14",
-    "072fdc50a2d1d3a42968a77cf24e3ab5624ccf586b2a419e0652949e85a1eb14",
-    "072fdc50a2d1d3a42968a77cf24e3ab5624ccf586b2a419e0652949e85a1eb14",
-    "80f6121d7b8fa25962e409e0281dfc8ea8f243b6828cb67aa1e995bbd18c9b0a",
-    "80f6121d7b8fa25962e409e0281dfc8ea8f243b6828cb67aa1e995bbd18c9b0a",
-    "80f6121d7b8fa25962e409e0281dfc8ea8f243b6828cb67aa1e995bbd18c9b0a",
-    "a83ee7e85616a1ccc78c10667f263d915cef27b87da5187ef81a76aff35b7c48"
-   ]
-  },
-  {
-   "campaign": 40,
-   "representative_sha256": "50821c1aae297faa827b693f28410190834157d6e03fc58b0b403f9cf298f238",
-   "n_members": 1,
-   "member_sha256": [
-    "50821c1aae297faa827b693f28410190834157d6e03fc58b0b403f9cf298f238"
-   ]
-  },
-  {
    "campaign": 46,
-   "representative_sha256": "9bb635c0a77537a09ba2b644f8501400ae2bb7b730f814f63e7565da4f05e293",
+   "representative_sha256": "5f5575560c395dc5fa3744275bbb049dbb8e49c6f8f003a2c80fb15d7739ed0b",
    "n_members": 6,
    "member_sha256": [
     "5f5575560c395dc5fa3744275bbb049dbb8e49c6f8f003a2c80fb15d7739ed0b",
@@ -129,7 +107,7 @@
   },
   {
    "campaign": 80,
-   "representative_sha256": "087cfcc095b41b146927058f825f3a459353841b1afb338daffafa6114c52847",
+   "representative_sha256": "4da3623f8cbf44f18f4fdeafb4d090bc7f92e0422b879176ffed10d055ff11b7",
    "n_members": 7,
    "member_sha256": [
     "087cfcc095b41b146927058f825f3a459353841b1afb338daffafa6114c52847",
@@ -139,14 +117,6 @@
     "4da3623f8cbf44f18f4fdeafb4d090bc7f92e0422b879176ffed10d055ff11b7",
     "4da3623f8cbf44f18f4fdeafb4d090bc7f92e0422b879176ffed10d055ff11b7",
     "4da3623f8cbf44f18f4fdeafb4d090bc7f92e0422b879176ffed10d055ff11b7"
-   ]
-  },
-  {
-   "campaign": 85,
-   "representative_sha256": "f484e109ce44eacea6bb389541892d1a1f17b0e3be21ce36f59114a47e165b96",
-   "n_members": 1,
-   "member_sha256": [
-    "f484e109ce44eacea6bb389541892d1a1f17b0e3be21ce36f59114a47e165b96"
    ]
   },
   {
@@ -294,23 +264,6 @@
    ]
   },
   {
-   "campaign": 142,
-   "representative_sha256": "3fa06155482798d26d1a38f785c6d561f4b2e262ed6da796e98f5d98b46e5f7d",
-   "n_members": 2,
-   "member_sha256": [
-    "3fa06155482798d26d1a38f785c6d561f4b2e262ed6da796e98f5d98b46e5f7d",
-    "c5ed567278bbbdf08028ff051a041099751aa564ea9614b66445dd5dd4b5b858"
-   ]
-  },
-  {
-   "campaign": 143,
-   "representative_sha256": "f828771236bdf553a312226614dac8c35561dcc9c05673106d1f74ebae5ffe2d",
-   "n_members": 1,
-   "member_sha256": [
-    "f828771236bdf553a312226614dac8c35561dcc9c05673106d1f74ebae5ffe2d"
-   ]
-  },
-  {
    "campaign": 147,
    "representative_sha256": "48241223a256dbc6bae218cb6b00ea7db9f434dac761e920cf5b867c974f12e1",
    "n_members": 8,
@@ -368,7 +321,7 @@
   },
   {
    "campaign": 159,
-   "representative_sha256": "d4fb2f456e412055fcb3413d872b30061e4f7b96f710c19a2916a9da0558153b",
+   "representative_sha256": "f5b5af7830dcdc652d59438054d4f1cf8a2f1eb5da8774212d86754de1b1245c",
    "n_members": 8,
    "member_sha256": [
     "002f3e3d7ad02cc6a4f28cbbbcb6ccea797b7e210bb369467f632f84fee80653",
@@ -497,7 +450,7 @@
   },
   {
    "campaign": 223,
-   "representative_sha256": "49beef0580e219e6d6b24dc83f2da8245f9545b0944c8eae832f46ddce4e2a9b",
+   "representative_sha256": "c0efe0823636b452a7c50a7c042768f5b65940f7a118a8d11087cbf2d87d5255",
    "n_members": 2,
    "member_sha256": [
     "49beef0580e219e6d6b24dc83f2da8245f9545b0944c8eae832f46ddce4e2a9b",
@@ -676,7 +629,7 @@
   },
   {
    "campaign": 339,
-   "representative_sha256": "e5aba686a19beaf8fbc520a6f1df8fb1aff1c4b0bcd26e773307afb6f01cefde",
+   "representative_sha256": "9b3341d1e026f7a1c3c80b87c3014770c163d96173994a74c1b58522c976f9cb",
    "n_members": 6,
    "member_sha256": [
     "9b3341d1e026f7a1c3c80b87c3014770c163d96173994a74c1b58522c976f9cb",
@@ -791,7 +744,7 @@
   },
   {
    "campaign": 351,
-   "representative_sha256": "817fb46e1a430a996ccd52ccb3cbd424f8549e36f0ff5a3a94478a5fa1f8bb0a",
+   "representative_sha256": "dd230627780204849292911d0a5829619a64abb043d00025b1a8debe14ffaaf4",
    "n_members": 5,
    "member_sha256": [
     "817fb46e1a430a996ccd52ccb3cbd424f8549e36f0ff5a3a94478a5fa1f8bb0a",
@@ -1175,14 +1128,6 @@
    ]
   },
   {
-   "campaign": 531,
-   "representative_sha256": "72957bb8502d51ab2ae8589c8bcdb165052b41b97b3a1f245992002eaaff3b69",
-   "n_members": 1,
-   "member_sha256": [
-    "72957bb8502d51ab2ae8589c8bcdb165052b41b97b3a1f245992002eaaff3b69"
-   ]
-  },
-  {
    "campaign": 532,
    "representative_sha256": "0342d4225973e170a5e8d693b79a5f73de53dbe7653331e340552f5e640392b4",
    "n_members": 4,
@@ -1224,16 +1169,6 @@
    "n_members": 1,
    "member_sha256": [
     "f08037c1f9cf196b08e572968e3c8585f8cc5ad064920a44ab7148683c0a3d8c"
-   ]
-  },
-  {
-   "campaign": 606,
-   "representative_sha256": "a864ac9ec1747f9b4fa4a10aef6a85d5482a55528d4ab30c2b5b8b0d848939c3",
-   "n_members": 3,
-   "member_sha256": [
-    "76dd136490ca9657bf12abbdb01f4b674599a588126bd985fdba0ec476801a9c",
-    "76dd136490ca9657bf12abbdb01f4b674599a588126bd985fdba0ec476801a9c",
-    "a864ac9ec1747f9b4fa4a10aef6a85d5482a55528d4ab30c2b5b8b0d848939c3"
    ]
   },
   {
@@ -1427,7 +1362,7 @@
   },
   {
    "campaign": 1018,
-   "representative_sha256": "8a322de242fc0d5f0a63d1f8676ffb446e6585181d24a8faf094c90286ce7a41",
+   "representative_sha256": "6218a4d8a7a5240cc0c0cf2c8e809e19d1b10266392bc6532d59ed7fb7df2663",
    "n_members": 4,
    "member_sha256": [
     "6218a4d8a7a5240cc0c0cf2c8e809e19d1b10266392bc6532d59ed7fb7df2663",
@@ -1990,15 +1925,6 @@
    "n_members": 1,
    "member_sha256": [
     "964943bba3a9be759d763b2ac6654f6a6cb9568479b5f74031b984865dec53f2"
-   ]
-  },
-  {
-   "campaign": 3254,
-   "representative_sha256": "7f2b16b0682958c91d88799e62e68432701e68566d9a837b2cb3affe89805d56",
-   "n_members": 2,
-   "member_sha256": [
-    "7f2b16b0682958c91d88799e62e68432701e68566d9a837b2cb3affe89805d56",
-    "ac8f61758cdf5ac66164b219b5400dcbd154c079d5597685e4640605f0df398f"
    ]
   }
  ]

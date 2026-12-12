@@ -96,8 +96,8 @@ so that is a rebuild, not a re-run.
 
 ## 4. What it reaches, measured - and this is the part that matters
 
-The NC State corpus contains **586 messages naming an Australian
-institution**, falling into **192 campaigns** that carry 651 messages in all - a
+The NC State corpus contains **568 messages naming an Australian
+institution**, falling into **184 campaigns** that carry 633 messages in all - a
 genuine surprise in a US-collected set, and the only Australian-targeted attack data
 this project has. Most impersonated: bendigo (131), anz (107), commbank (99), mygov (89), ato (29), nab (27), optus (26), auspost (16).
 
@@ -108,7 +108,7 @@ about 11x through template siblings, and this subset is no exception - the same
 Bendigo text recurs with a rotating `route:N` suffix and with whitespace padding.
 Counting messages would measure campaign size, not attacker behaviour.
 
-Two scope notes. 586 messages name a brand but their campaigns hold 651, because in
+Two scope notes. 568 messages name a brand but their campaigns hold 633, because in
 14 campaigns only some members name it; a campaign counts as Australian-targeted if
 **any** member does. And counting all distinct messages instead of the English subset
 gives 610 rather than 586 - the 24 extra are bare URLs and gateway test fragments with
@@ -116,44 +116,44 @@ no English function words, correctly excluded.
 
 | sender format | campaigns | share | messages | share | rule |
 |---|---:|---:|---:|---:|---|
-| alphanumeric | 125 | 65.1% | 387 | 59.4% | silent |
-| shortcode | 38 | 19.8% | 104 | 16.0% | silent |
-| long_number | 31 | 16.1% | 53 | 8.1% | **fires** |
-| empty | 52 | 27.1% | 107 | 16.4% | silent |
+| alphanumeric | 119 | 64.7% | 375 | 59.2% | silent |
+| shortcode | 37 | 20.1% | 101 | 16.0% | silent |
+| long_number | 30 | 16.3% | 52 | 8.2% | **fires** |
+| empty | 51 | 27.7% | 105 | 16.6% | silent |
 
-Campaign shares sum past 100% because **48 campaigns (25.0%) rotate between sender formats**, which is
+Campaign shares sum past 100% because **47 campaigns (25.5%) rotate between sender formats**, which is
 itself a finding: the format is not a stable property of an attacker but a disposable
 resource they vary inside a single run.
 
-**The rule reaches 16.1% of Australian-targeted campaigns** (8.1% of the messages).
-Meanwhile 65.1% of these campaigns impersonated an Australian brand *from
+**The rule reaches 16.3% of Australian-targeted campaigns** (8.2% of the messages).
+Meanwhile 64.7% of these campaigns impersonated an Australian brand *from
 an alphanumeric sender ID* - the very format the naive reading of section 1 treats as
 a trust signal. Any design that exonerated a message because its sender looked like a
-brand name would have waved through 125 real campaigns.
+brand name would have waved through 119 real campaigns.
 
 Two readings, and the data cannot choose between them:
 
 - **The rule is forward-looking.** This corpus is from 2022-2023, four years before
-  the register took effect. That 65.1% alphanumeric path is precisely what
+  the register took effect. That 64.7% alphanumeric path is precisely what
   the register was written to close. If it closes, attackers are pushed toward
   numbers, where the rule fires, and its value rises.
 - **The rule's ceiling is low.** Registers are never perfectly enforced: international
   routes, lookalike IDs that are registered but are not the brand's, plain gaps. On
-  the only Australian attack data available, 16.1% is what it gets.
+  the only Australian attack data available, 16.3% is what it gets.
 
 The first reading is a prediction about the future of Australian telco enforcement,
 not a measurement, and it would be dishonest to quote it as one. So the rule ships as
-code with an unmeasured false-positive cost and a measured 16.1% campaign
+code with an unmeasured false-positive cost and a measured 16.3% campaign
 reach, and enabling it waits on data that can price both sides.
 
-These 192 campaigns are now a held-out Australian evaluation set in their own right;
+These 184 campaigns are now a held-out Australian evaluation set in their own right;
 see `reports/au_eval.md`.
 
 ## 5. The design conclusion
 
 The sender may only ever **raise** suspicion, never clear a message. That is the
 mirror image of `urlfeat.brand_verified_strict`, which may only ever clear one. The
-125 campaigns above are the reason: the format that looks most
+119 campaigns above are the reason: the format that looks most
 trustworthy is the format attackers used most. Neither signal is permitted to be
 the sole reason a message is condemned or absolved.
 

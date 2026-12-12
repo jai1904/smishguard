@@ -32,9 +32,11 @@ from smishguard.data import dedup, load_all, normalise  # noqa: E402
 from smishguard.model import StructuralOverride, build, build_with_url_features  # noqa: E402
 from smishguard.near_dup import max_neighbour_similarity  # noqa: E402
 from smishguard.sender import brands_claimed, sender_kind  # noqa: E402
+from smishguard.urlfeat import AU_BRANDS, BRANDS, NON_AU_BRANDS  # noqa: E402
 from smishguard.split import add_semantic_groups, grouped_split  # noqa: E402
 
 OUT = ROOT / "reports/au_eval.md"
+ARTIFACT = ROOT / "artifacts/model.json"
 MANIFEST = ROOT / "data/eval/au_campaigns.json"
 POS, SEED, THR = rx.POS, rx.SEED, rx.THR
 
@@ -44,6 +46,61 @@ POS, SEED, THR = rx.POS, rx.SEED, rx.THR
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 LONGNUM_RE = re.compile(r"\d{4,}")
 MONEY_RE = re.compile(r"(?<=[\s])(?:rs\.?|inr|aud|usd|\$)\s?[\d,]+(?:\.\d+)?", re.I)
+
+
+def score_shipped(texts) -> np.ndarray:
+    """Score through `artifacts/model.json` - the weights actually on the phone.
+
+    Arm A is the shipped *recipe* refit on an 80% split, which is not the same
+    model: it disagrees with the artifact on one probe. The artifact was trained
+    on UCI + Mendeley only and has never seen NC State, so these campaigns are
+    genuinely held out for it. `swift test` already asserts this file and the
+    sklearn pipeline agree to 1e-9, so one implementation stands for both.
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
+    from smishguard.model import VECTORIZER_PARAMS
+    m = json.loads(ARTIFACT.read_text())
+    vocab, idf = m["vocabulary"], np.asarray(m["idf"])
+    coef, b = np.asarray(m["coef"]).ravel(), m["intercept"]
+    if isinstance(b, (list, tuple, np.ndarray)):
+        b = float(np.ravel(b)[0])
+    analyze = TfidfVectorizer(**VECTORIZER_PARAMS).build_analyzer()
+    out = np.zeros(len(texts), dtype=float)
+    for i, t in enumerate(texts):
+        counts: dict[int, float] = {}
+        for tok in analyze(t):
+            j = vocab.get(tok)
+            if j is not None:
+                counts[j] = counts.get(j, 0.0) + 1.0
+        if not counts:
+            out[i] = 1.0 / (1.0 + math.exp(-b))
+            continue
+        idxs = np.fromiter(counts.keys(), dtype=int)
+        tf = 1.0 + np.log(np.fromiter(counts.values(), dtype=float))  # sublinear_tf
+        v = tf * idf[idxs]
+        nrm = np.linalg.norm(v)
+        if nrm:
+            v = v / nrm
+        out[i] = 1.0 / (1.0 + math.exp(-(float(v @ coef[idxs]) + b)))
+    return out
+
+
+def mcnemar(a: np.ndarray, b: np.ndarray) -> tuple[int, int, float]:
+    """Exact McNemar on two correct/incorrect vectors over the SAME items.
+
+    The arms are all scored on the same campaigns, so their intervals are not
+    independent and overlapping Wilson bounds are not the right test. What
+    matters is the discordant pairs.
+    """
+    import math as _m
+    nb = int((a & ~b).sum())
+    nc = int((~a & b).sum())
+    k, tot = max(nb, nc), nb + nc
+    if tot == 0:
+        return nb, nc, 1.0
+    tail = sum(_m.comb(tot, i) for i in range(k, tot + 1)) / (2 ** tot)
+    return nb, nc, min(1.0, 2 * tail)
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -74,11 +131,61 @@ def main() -> int:
 
     ncsu = rx.load_ncsu()
     n_tr, n_te = grouped_split(ncsu, test_size=0.2, seed=SEED, group_col="campaign")
-    au_phish = ncsu[ncsu["au"]].reset_index(drop=True)
     n_tr = n_tr[~n_tr["au"]].reset_index(drop=True)
+
+    # One definition, in retrain_experiments.au_eval_set: the representative is
+    # the first member that actually names an Australian institution.
+    members = rx.ncsu_english_members()
+    members["named"] = [bool(AU_BRANDS & set(brands_claimed(t))) for t in members["text"]]
+    au_phish = rx.au_eval_set()
+    assert all(AU_BRANDS & set(brands_claimed(t)) for t in au_phish["text"])
+    assert set(au_phish["campaign"]) == set(ncsu.loc[ncsu["au"], "campaign"])
 
     train_c = pd.concat([c_tr, p_tr, n_tr], ignore_index=True)
     n = len(au_phish)
+
+    # ---- manifest: verify, or write only when asked -------------------------
+    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
+    h = lambda t: hashlib.sha256(normalise(t).encode()).hexdigest()  # noqa: E731
+    all_members = rx.ncsu_english_members()
+    rows = []
+    for cid, rep in zip(au_phish["campaign"], au_phish["text"]):
+        mem = all_members[all_members["campaign"] == cid]["text"]
+        rows.append({"campaign": int(cid),
+                     "representative_sha256": h(rep),
+                     "n_members": int(len(mem)),
+                     "member_sha256": sorted(h(t) for t in mem)})
+    doc = {"description": "smishguard Australian-targeted evaluation set. "
+                          "sha256 of normalised text; no message text is stored.",
+           "source": "NC State sms-phishing corpus (MIT), 2022-05 to 2023-06",
+           "n_campaigns": n, "n_members": int(sum(r["n_members"] for r in rows)),
+           "threshold": THR, "seed": SEED,
+           "campaigns": sorted(rows, key=lambda r: r["campaign"])}
+
+    freeze = "--freeze" in sys.argv
+    if MANIFEST.exists() and not freeze:
+        # The whole point of the manifest is that it is CHECKED. Rewriting it on
+        # every run would let a BRANDS edit silently change the test set and the
+        # record of it together, which is what it exists to prevent.
+        have = json.loads(MANIFEST.read_text())
+        def key(d):
+            return {c["campaign"]: tuple(c["member_sha256"]) for c in d["campaigns"]}
+        if key(have) != key(doc):
+            a, b = key(have), key(doc)
+            raise SystemExit(
+                "EVAL SET CHANGED - refusing to overwrite the frozen manifest.\n"
+                f"  frozen: {len(a)} campaigns, {sum(len(v) for v in a.values())} members\n"
+                f"  now:    {len(b)} campaigns, {sum(len(v) for v in b.values())} members\n"
+                f"  campaigns added:   {sorted(set(b) - set(a))[:12]}\n"
+                f"  campaigns removed: {sorted(set(a) - set(b))[:12]}\n"
+                "If the change is intended, re-run with --freeze and say why in the "
+                "commit message.")
+        frozen_note = f"verified against the frozen manifest ({n} campaigns)"
+    else:
+        MANIFEST.write_text(json.dumps(doc, indent=1))
+        frozen_note = "written" if freeze else "created"
+
+
 
     # ---- arms ---------------------------------------------------------------
     arms = [("A. corpus only (shipped recipe)", c_tr, "text"),
@@ -88,6 +195,14 @@ def main() -> int:
             ("E. D + verified-brand override", train_c, "override")]
     mk = {"text": build, "url": build_with_url_features, "override": StructuralOverride}
     scored = {}
+    SHIPPED = "SHIPPED artifact (artifacts/model.json)"
+    sp = score_shipped(au_phish["text"].tolist())
+    scored[SHIPPED] = {"p": sp, "p_stripped": score_shipped(
+        au_phish["text"].map(strip_digits).tolist()),
+        # The stored `p` is the shipped model's score on the ORIGINAL text, before
+        # redaction - the authoritative figure, and the one reports/personal_fp_audit.md
+        # quotes. Re-scoring the redacted copy gives 82.8%, one message different.
+        "fp58": float((au58["p"] >= THR).mean())}
     for name, tr, mode in arms:
         pipe = mk[mode]().fit(tr["text"], (tr["label"] == POS).astype(int))
         scored[name] = {
@@ -116,6 +231,8 @@ def main() -> int:
         m = np.array([x == lbl for x in _nearest])
         sim_by[lbl] = (int(((_best >= 0.70) & m).sum()), int(((_best >= 0.50) & m).sum()))
 
+    _partial = int((members[members["campaign"].isin(set(au_phish["campaign"]))]
+                    .groupby("campaign")["named"].mean() < 1).sum())
     L: list[str] = []
     w = L.append
     w("# A held-out Australian evaluation set\n")
@@ -127,50 +244,86 @@ def main() -> int:
     w("Finding them in a US-collected set was not expected. They are the only real")
     w("Australian attack data this project has, and until now they sat in the")
     w("training data, where they measured nothing.\n")
-    w("One representative per campaign, matching how NC State is used in training,")
-    w("so a 2,000-variant campaign counts once. The negatives are kept separate")
-    w("(section 3).\n")
+    w("One representative per campaign, so a 2,000-variant campaign counts once,")
+    w("matching how it is counted everywhere else in this project. The negatives")
+    w("are kept separate (section 3).\n")
     w("Construction, and the three places it could have gone wrong:\n")
     w("1. **Campaign-level flagging.** A campaign counts as Australian if *any*")
-    w("   member names a brand. In 14 campaigns only some members do, so flagging")
+    w(f"   member names a brand. In {_partial} campaigns only some members do, so flagging")
     w("   the representative alone would have left near-duplicate siblings of")
     w("   held-out messages in training. Exclusion is by campaign id, never by text.")
     w("2. **Carved out after the split.** The campaigns are removed from `n_tr` and")
     w("   `n_te` after `grouped_split`, not before, so the non-AU holdout is the")
     w("   same campaigns as the previous run minus its AU members and the deltas in")
     w("   `reports/retrain.md` stay interpretable.")
-    w(f"3. **Frozen by hash.** `data/eval/au_campaigns.json` stores sha256 of every")
-    w("   member's normalised text. The set is defined by that manifest, not by")
-    w("   re-running the brand list, so editing `BRANDS` later cannot silently")
-    w("   change test membership. Threshold stays at 0.50 and nothing is tuned here.\n")
+    w("3. **Frozen by hash, and the hash is checked.** `data/eval/au_campaigns.json`")
+    w("   stores sha256 of every member's normalised text. The script *verifies*")
+    w("   against it and aborts if membership moved, naming the campaigns added or")
+    w("   removed; rewriting it takes an explicit `--freeze`. A manifest silently")
+    w("   regenerated on every run would record drift instead of catching it.")
+    w("   Threshold stays at 0.50 and nothing is tuned on this set.\n")
+    w("Two corrections this set needed before it measured anything, both found by")
+    w("review rather than by the code:\n")
+    w("- **DoorDash is not an Australian institution.** The first version derived")
+    w("  \"Australian\" by subtracting a hand-list of global brands from `BRANDS`, and")
+    w("  that list missed `doordash`, `airbnb`, `aramex`, `tnt`, `vodafone`, `ing`")
+    w("  and `kmart` - so US DoorDash phishing counted as Australian-targeted. The")
+    w("  rule is now explicit: only unambiguously Australian institutions count, and")
+    w("  a brand with a large Australian arm but a global name is excluded because a")
+    w(f"  text saying \"Vodafone\" could target a dozen countries. That leaves")
+    w(f"  {len(AU_BRANDS)} of {len(BRANDS)} brands, and removed 8 campaigns from this set.")
+    w("- **The scored text has to name the institution.** `load_ncsu` keeps an")
+    w("  arbitrary first member per campaign; combined with \"any member names one\"")
+    w("  that left 7 campaigns being scored on text naming nothing Australian. The")
+    w("  representative is now the first member that actually names one. Membership")
+    w("  still uses \"any member\", which is what keeps siblings out of training.\n")
+    w("A by-product worth recording: those 7 are real Australian attacks that the")
+    w("brand matcher cannot see. One writes **BENDlGO** with a lowercase L for the")
+    w("I; others bury the brand inside a hostname (`help-liveanzsupport.com`,")
+    w("`cba.au-support8`) where a word-boundary match cannot reach, and `cba` -")
+    w("Commonwealth Bank's commonest abbreviation - is not in `BRANDS` at all. Their")
+    w("siblings gave them away here. Nothing is added to the allowlist on the")
+    w("strength of it, because picking entries by reading test failures is the")
+    w("mistake the allowlist was deliberately built to avoid; it is logged for the")
+    w("adversarial harness instead.\n")
 
     w("## 2. Recall, with intervals\n")
-    w("Wilson 95% intervals, because n=192 and the arms are close enough that the")
-    w("interval decides whether a gap is real:\n")
+    w(f"Wilson 95% intervals, because n={n} is small enough that a few campaigns move")
+    w("the point estimate a long way:\n")
     w("| arm | caught | recall | 95% CI |")
     w("|---|---:|---:|---|")
-    for name, _, _ in arms:
+    for name in [SHIPPED] + [a[0] for a in arms]:
         k = int((scored[name]["p"] >= THR).sum())
         lo, hi = wilson(k, n)
         w(f"| {name} | {k}/{n} | {k/n:.1%} | {lo:.1%} – {hi:.1%} |")
     w("")
+    kS = int((scored[SHIPPED]["p"] >= THR).sum())
     kA = int((scored[arms[0][0]]["p"] >= THR).sum())
     kC = int((scored[arms[2][0]]["p"] >= THR).sum())
-    kE = int((scored[arms[4][0]]["p"] >= THR).sum())
-    w(f"**The shipped model catches {kA/n:.1%} of real Australian attacks it has never")
-    w("seen.** That is the most encouraging number in the project, and it is also")
-    w("the one most likely to be misread, so: it is recall only. The same model")
-    w("flags 81% of the hand-verified legitimate Australian messages. It is not a")
-    w("good filter; it is an aggressive one that happens to be right about these.\n")
-    w(f"Arms D and E ({kE/n:.1%}) do not beat arm C ({kC/n:.1%}) here - the intervals")
-    w("overlap almost entirely. The URL features and the override were built to cut")
-    w("false positives, and `reports/retrain.md` shows they do. This set confirms")
-    w("they cost nothing in recall; it does not show them adding any.\n")
-
+    w(f"**The model actually on the phone catches {kS/n:.1%} of real Australian attacks it")
+    w("has never seen.** That row is `artifacts/model.json`, not arm A. The two are")
+    w(f"different models and it matters: arm A is the shipped *recipe* refit on an 80%")
+    w(f"split and scores {kA/n:.1%}, and the artifact disagrees with it on one AU probe")
+    w("too. Quoting arm A as \"shipped\" would have been wrong by 4 points.\n")
+    w("The encouraging number needs its other half said out loud: the same artifact")
+    w(f"flags {scored[SHIPPED]['fp58']:.1%} of the hand-verified legitimate Australian messages. It is")
+    w("not a good filter, it is an aggressive one that happens to be right about")
+    w("these. Recall without precision is half a result.\n")
+    cc = scored[arms[2][0]]["p"] >= THR
+    dd = scored[arms[3][0]]["p"] >= THR
+    nb, nc, pv = mcnemar(cc, dd)
+    w(f"Arms D and E do not beat arm C here. Because every arm is scored on the same")
+    w(f"{n} campaigns the intervals are dependent, so the test is McNemar on the")
+    w(f"discordant pairs, not overlapping bounds: C and D disagree on {nb + nc} campaign"
+      f"{'s' if nb + nc != 1 else ''}")
+    w(f"(C caught {nb}, D caught {nc}), exact p = {pv:.2f}. No evidence of a difference.")
+    w("The URL features and the override were built to cut false positives, and")
+    w("`reports/retrain.md` shows they do. This set says they cost nothing in recall;")
+    w("it does not say they add any.\n")
     w("## 3. The negatives stay separate, deliberately\n")
     w("| arm | flags of the 58 legitimate AU messages |")
     w("|---|---:|")
-    for name, _, _ in arms:
+    for name in [SHIPPED] + [a[0] for a in arms]:
         w(f"| {name} | {scored[name]['fp58']:.1%} |")
     w("")
     w("These are **not** merged with the 192 into one F1 or AUC, and that is a")
@@ -220,7 +373,7 @@ def main() -> int:
     w("anywhere in training - is the conservative figure:\n")
     w("| arm | recall, all 192 | recall, clean subset |")
     w("|---|---:|---:|")
-    for name, _, _ in arms:
+    for name in [SHIPPED] + [a[0] for a in arms]:
         a = float((scored[name]["p"] >= THR).mean())
         b = float((scored[name]["p"][clean] >= THR).mean())
         w(f"| {name} | {a:.1%} | {b:.1%} |")
@@ -241,7 +394,7 @@ def main() -> int:
     w("the mean probability shift and flip count alongside it:\n")
     w("| arm | recall | stripped | delta | mean abs dp | max dp | decisions flipped |")
     w("|---|---:|---:|---:|---:|---:|---:|")
-    for name, _, _ in arms:
+    for name in [SHIPPED] + [a[0] for a in arms]:
         pa, pb = scored[name]["p"], scored[name]["p_stripped"]
         a, b = float((pa >= THR).mean()), float((pb >= THR).mean())
         d = np.abs(pa - pb)
@@ -280,7 +433,7 @@ def main() -> int:
     miss = au_phish[scored[arms[2][0]]["p"] < THR].copy()
     w("## 7. What arm C still misses\n")
     if len(miss):
-        bc = pd.Series([", ".join(sorted(rx.AU_BRANDS & set(brands_claimed(t)))) or "(sibling only)"
+        bc = pd.Series([", ".join(sorted(AU_BRANDS & set(brands_claimed(t)))) or "(sibling only)"
                         for t in miss["text"]]).value_counts()
         w(f"{len(miss)} of {n} campaigns, by institution named:\n")
         w("| named | missed |")
@@ -292,41 +445,20 @@ def main() -> int:
         mv = mp[mp < THR]
         w(f"Their p(scam) runs {mv.min():.3f} to {mv.max():.3f}, median {np.median(mv):.3f}, against a")
         w(f"{THR:.2f} threshold. {int((mv > 0.40).sum())} of the {len(mv)} sit above 0.40, so most are near-misses")
-        w(f"rather than confident clears, but catching every one would mean dropping the")
-        w(f"threshold to {mv.min():.2f} - and `reports/threshold.md` already measures what")
-        w("that costs on the false-positive side, which is far more than six campaigns")
-        w("are worth. Worth naming what they are, though: mostly")
-        w("myGov, which is the one institution here whose scam text reads like its")
-        w("genuine text - a notice to sign in and check your details.")
+        w("rather than confident clears, and catching every one would mean dropping the")
+        w(f"threshold to {mv.min():.2f}. What that would cost on the false-positive side is")
+        w("not measured here - `reports/threshold.md` swept the shipped model, not arm C -")
+        w("so the trade is unpriced rather than rejected.")
     else:
         w("None.")
     w("")
 
-    # ---- manifest ------------------------------------------------------------
-    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
-    h = lambda t: hashlib.sha256(normalise(t).encode()).hexdigest()  # noqa: E731
-    all_members = rx.ncsu_english_members()
-    rows = []
-    for cid, rep in zip(au_phish["campaign"], au_phish["text"]):
-        mem = all_members[all_members["campaign"] == cid]["text"]
-        rows.append({"campaign": int(cid),
-                     "representative_sha256": h(rep),
-                     "n_members": int(len(mem)),
-                     "member_sha256": sorted(h(t) for t in mem)})
-    MANIFEST.write_text(json.dumps(
-        {"description": "smishguard Australian-targeted evaluation set. "
-                        "sha256 of normalised text; no message text is stored.",
-         "source": "NC State sms-phishing corpus (MIT), 2022-05 to 2023-06",
-         "n_campaigns": n, "n_members": int(sum(r["n_members"] for r in rows)),
-         "threshold": THR, "seed": SEED,
-         "campaigns": sorted(rows, key=lambda r: r["campaign"])}, indent=1))
-
     OUT.write_text("\n".join(L) + "\n")
-    print(f"wrote {OUT.relative_to(ROOT)} and {MANIFEST.relative_to(ROOT)}")
-    for name, _, _ in arms:
+    print(f"wrote {OUT.relative_to(ROOT)}; manifest {frozen_note}")
+    for name in [SHIPPED] + [a[0] for a in arms]:
         k = int((scored[name]["p"] >= THR).sum())
         lo, hi = wilson(k, n)
-        print(f"  {name:34} {k:3}/{n} = {k/n:6.1%}  [{lo:.1%},{hi:.1%}]")
+        print(f"  {name:38} {k:3}/{n} = {k/n:6.1%}  [{lo:.1%},{hi:.1%}]")
     print(f"  leakage >=0.70: {hi70}; band 0.50-0.70: {band}; median {np.median(sim):.3f}")
     return 0
 

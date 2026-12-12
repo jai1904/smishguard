@@ -36,9 +36,9 @@ One consequence a filter can use, and one tempting inference the data refutes:
      numbers.
 
   2. REFUTED. "An alphanumeric sender ID is therefore trustworthy." It is not,
-     and this is measured. The NC State corpus holds 586 messages naming
-     Australian institutions, in 192 canonical campaigns; 125 of them (65.1%)
-     arrived from an alphanumeric sender ID, and 25.0% rotate format inside a
+     and this is measured. The NC State corpus holds 568 messages naming
+     Australian institutions, in 184 canonical campaigns; 119 of them (64.7%)
+     arrived from an alphanumeric sender ID, and 25.5% rotate format inside a
      single run. The corpus predates the register, and closing that path is the
      register's whole purpose - but a register is never perfectly enforced, and
      nothing here licenses treating an alphanumeric sender as exoneration.
@@ -49,7 +49,7 @@ Neither is allowed to be the sole reason a message is condemned or absolved.
 
 Status: NOT shipped, and its cost is NOT zero
 ---------------------------------------------
-Rule 1 reaches 16.1% of the 192 Australian-targeted campaigns above. Its
+Rule 1 reaches 16.3% of the 184 Australian-targeted campaigns above. Its
 false-positive cost is **unmeasured and unmeasurable with the current corpus**,
 because the only sender format it fires on is the one the extraction filter
 removed - so the 0 hits across 6,266 legitimate messages test nothing.

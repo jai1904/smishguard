@@ -128,6 +128,22 @@ FEATURES = [
 
 # Registered domains that may legitimately appear alongside a brand's own:
 # app stores, opt-out and consent endpoints. Kept deliberately short.
+# Which of the above are unambiguously Australian institutions. Used only by the
+# reporting and evaluation scripts, never by the model: it decides whether an
+# impersonation counts as Australian-targeted. Brands with large Australian arms
+# but a global name are excluded, because a text saying "Vodafone", "ING",
+# "Kmart" or "TNT" could target any of a dozen countries and so says nothing
+# about Australian targeting. Defined here, beside BRANDS, so the three scripts
+# that need it cannot drift apart - one of them once counted DoorDash as
+# Australian and put US phishing into an Australian evaluation set.
+NON_AU_BRANDS = frozenset({
+    "airbnb", "amazon", "apple", "aramex", "binance", "coinbase", "dhl",
+    "doordash", "ebay", "fedex", "google", "ing", "kmart", "linkedin",
+    "microsoft", "netflix", "paypal", "spotify", "tnt", "uber", "ups", "usps",
+    "vodafone",
+})
+AU_BRANDS = frozenset(BRANDS) - NON_AU_BRANDS
+
 NEUTRAL_DOMAINS = {
     "apps.apple.com", "play.google.com", "apple.co", "itunes.apple.com",
 }

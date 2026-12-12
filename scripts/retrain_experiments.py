@@ -41,18 +41,11 @@ from smishguard.data import dedup, has_url, load_all, normalise  # noqa: E402
 from smishguard.model import StructuralOverride, build, build_with_url_features  # noqa: E402
 from smishguard.near_dup import semantic_groups  # noqa: E402
 from smishguard.split import add_semantic_groups, grouped_split  # noqa: E402
-from smishguard.urlfeat import BRANDS, FEATURES as URL_FEATURES, features as url_features, hosts  # noqa: E402
+from smishguard.urlfeat import AU_BRANDS, BRANDS, FEATURES as URL_FEATURES, features as url_features, hosts  # noqa: E402
 from smishguard.urlfeat import _extractor  # noqa: E402
 from smishguard.sender import brands_claimed  # noqa: E402
 
-# Global consumer names are excluded: a US corpus impersonating Amazon says
-# nothing about Australian targeting, whereas one impersonating CommBank does.
-GLOBAL_BRANDS = {"apple", "amazon", "netflix", "paypal", "google", "microsoft",
-                 "facebook", "instagram", "whatsapp", "uber", "spotify", "ebay",
-                 "dhl", "fedex", "ups", "usps", "coinbase", "binance", "linkedin",
-                 "twitter", "x", "tiktok", "dropbox", "adobe", "steam",
-                 "playstation", "xbox"}
-AU_BRANDS = {b for b in BRANDS if b not in GLOBAL_BRANDS}
+
 
 PRIVATE = ROOT / "data" / "raw" / "personal" / "business_sms.jsonl"
 NCSU = ROOT / "data" / "raw" / "ncsu" / "phishing_messages.csv"
@@ -108,6 +101,26 @@ def ncsu_english_members() -> pd.DataFrame:
     if len(groups) != len(eng):
         raise RuntimeError(f"campaign cache {len(groups)} != english subset {len(eng)}")
     return pd.DataFrame({"text": eng, "campaign": groups})
+
+
+def au_eval_set() -> pd.DataFrame:
+    """The frozen Australian evaluation set: one row per AU-targeted campaign.
+
+    The representative is the first member that actually NAMES an Australian
+    institution, not `load_ncsu`'s arbitrary first row. Campaign membership uses
+    "any member names one", which is what keeps near-duplicate siblings out of
+    training, but that alone would let a campaign be scored on text naming
+    nothing Australian. Single definition, shared with `build_au_eval.py`, so the
+    repo cannot grow two different AU recall figures.
+    """
+    m = ncsu_english_members()
+    named = [bool(AU_BRANDS & set(brands_claimed(t))) for t in m["text"]]
+    out = (m[named].drop_duplicates(subset="campaign", keep="first")
+           .reset_index(drop=True))
+    out["label"], out["source"] = "malicious", "ncsu"
+    out["has_url"] = out["text"].map(has_url)
+    out["norm"] = out["text"].map(normalise)
+    return out
 
 
 def load_ncsu() -> pd.DataFrame:
@@ -184,9 +197,11 @@ def main() -> int:
     # The Australian-targeted campaigns become a held-out test set of their own.
     # Removed AFTER the split, so the non-AU holdout is the same set of campaigns
     # as before minus its AU members, and deltas stay interpretable.
-    au_phish = ncsu[ncsu["au"]].reset_index(drop=True)
+    au_phish = au_eval_set()
     n_tr = n_tr[~n_tr["au"]].reset_index(drop=True)
     n_te = n_te[~n_te["au"]].reset_index(drop=True)
+    assert set(au_phish["campaign"]) == set(ncsu.loc[ncsu["au"], "campaign"]), \
+        "eval-set campaigns must be exactly the ones excluded from training"
 
     tests = {"corpus": c_te, "private": p_te, "au": au, "ncsu": n_te,
              "au_phish": au_phish}
@@ -261,16 +276,21 @@ def main() -> int:
         cells = " | ".join(f"{float((r['au_p'][m_.values] >= THR).mean()):.0%}" for r in res)
         w(f"| {k} ({int(m_.sum())}) | " + cells + " |")
     w("")
+    _otp = kind == "one-time code / verification"
+    _oth = ~_otp
+    _rate = lambda r, m_: float((r["au_p"][m_.values] >= THR).mean())  # noqa: E731
+    _a, _c2 = res[0], next(r for r in res if r["name"].startswith("C."))
     w("The split is not where it was expected. Arm C largely **fixed**")
-    w("verification messages (72% -> 22%): one-time codes have a narrow,")
-    w("distinctive vocabulary, and the private training ham contains thousands")
-    w("of them, so the pattern generalised. What it did not fix is everything")
-    w("else, which barely moved (92% -> 88%).\n")
-    w("The messages still flagged are courier notifications, account and payment")
-    w("notices, and onboarding - five international-courier delivery texts, four")
-    w("rideshare onboarding messages, four telco payment and account alerts, a")
-    w("bank card security alert. (Senders are described rather than named: the")
-    w("list is kept out of this repo.) Those")
+    w(f"verification messages ({_rate(_a, _otp):.0%} -> {_rate(_c2, _otp):.0%}): one-time codes have a")
+    w("narrow, distinctive vocabulary, and the private training ham contains")
+    w("thousands of them, so the pattern generalised. What it did not fix is")
+    w(f"everything else, which barely moved ({_rate(_a, _oth):.0%} -> {_rate(_c2, _oth):.0%}).\n")
+    w(f"The {int((_c2['au_p'] >= THR).sum())} messages still flagged are courier notifications, account and")
+    w("payment notices, onboarding and card alerts - a few international-courier")
+    w("delivery texts, rideshare onboarding, telco payment and account alerts, a")
+    w("bank card security alert. (Senders are described rather than named, and")
+    w("counts per category are left out, because the per-sender list is kept out")
+    w("of this repo.) Those")
     w("are exactly the flows NC State's phishing impersonates. A genuine courier")
     w("delivery notice and a fake one share almost every word; the difference is")
     w("the sender and the domain, which a bag of words cannot see. Teaching the")

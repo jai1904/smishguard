@@ -11,19 +11,19 @@ families and attacker campaign-mutations cannot straddle it.
 | corpus holdout | 1,861 | legacy UCI/Mendeley performance |
 | real benign SMS | 992 | false positives on modern transactional SMS |
 | Australian 58 | 58 | false positives, hand-verified legitimate |
-| NC State holdout | 628 | recall on modern real phishing campaigns |
-| **AU phishing** | **192** | **recall on Australian-targeted campaigns, never in training** |
+| NC State holdout | 630 | recall on modern real phishing campaigns |
+| **AU phishing** | **184** | **recall on Australian-targeted campaigns, never in training** |
 | AU probe | 10 | synthetic 2026 Australian scams and hard negatives |
 
 ## Results
 
 | arm | train n | corpus F1 | FP real ham | FP AU 58 | recall modern | recall AU | AU probe |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| A. corpus only (shipped) | 7,269 | 0.956 | 64.7% | 81.0% | 88.5% | 89.1% | 9/10 |
-| B. + real benign SMS | 11,465 | 0.939 | 0.7% | 6.9% | 5.4% | 22.4% | 4/10 |
-| C. + benign + modern malicious | 13,974 | 0.953 | 1.8% | 48.3% | 97.0% | 96.9% | 9/10 |
-| D. C + structural URL features | 13,974 | 0.944 | 2.0% | 34.5% | 97.9% | 96.4% | 9/10 |
-| E. D + verified-brand override | 13,974 | 0.944 | 2.0% | 22.4% | 97.9% | 96.4% | 9/10 |
+| A. corpus only (shipped) | 7,269 | 0.956 | 64.7% | 81.0% | 88.6% | 88.6% | 9/10 |
+| B. + real benign SMS | 11,465 | 0.939 | 0.7% | 6.9% | 5.6% | 23.4% | 4/10 |
+| C. + benign + modern malicious | 13,980 | 0.953 | 1.8% | 48.3% | 97.0% | 96.7% | 9/10 |
+| D. C + structural URL features | 13,980 | 0.943 | 2.0% | 34.5% | 97.6% | 96.2% | 9/10 |
+| E. D + verified-brand override | 13,980 | 0.943 | 2.0% | 22.4% | 97.6% | 96.2% | 9/10 |
 
 `FP` columns are the share wrongly flagged, lower is better. `recall
 modern` is the share of held-out real phishing campaigns caught, higher
@@ -38,16 +38,16 @@ in. That cost about 6% of the NC State training campaigns.
 
 | probe | truth | A | B | C | D | E |
 |---|---|---:|---:|---:|---:|---:|
-| toll scam | scam | 0.577 | **0.172** | 0.560 | 0.997 | 0.997 |
+| toll scam | scam | 0.577 | **0.172** | 0.569 | 0.996 | 0.996 |
 | parcel scam | scam | 0.720 | **0.293** | 0.962 | 1.000 | 1.000 |
-| ATO scam | scam | 0.636 | **0.224** | **0.388** | **0.218** | **0.218** |
+| ATO scam | scam | 0.636 | **0.224** | **0.396** | **0.215** | **0.215** |
 | bank scam | scam | 0.688 | **0.360** | 0.958 | 1.000 | 1.000 |
-| MFA fatigue | scam | 0.589 | **0.167** | 0.800 | 0.653 | 0.653 |
-| myGov scam | scam | **0.458** | **0.113** | 0.777 | 0.991 | 0.991 |
-| benign OTP | ham | 0.369 | 0.022 | 0.034 | 0.024 | 0.024 |
-| benign parcel | ham | 0.433 | 0.034 | 0.256 | 0.076 | 0.000 |
-| benign booking | ham | 0.405 | 0.092 | 0.319 | 0.411 | 0.411 |
-| benign personal | ham | 0.104 | 0.038 | 0.084 | 0.058 | 0.058 |
+| MFA fatigue | scam | 0.589 | **0.167** | 0.799 | 0.656 | 0.656 |
+| myGov scam | scam | **0.458** | **0.113** | 0.781 | 0.991 | 0.991 |
+| benign OTP | ham | 0.369 | 0.022 | 0.034 | 0.025 | 0.025 |
+| benign parcel | ham | 0.433 | 0.034 | 0.259 | 0.075 | 0.000 |
+| benign booking | ham | 0.405 | 0.092 | 0.324 | 0.410 | 0.410 |
+| benign personal | ham | 0.104 | 0.038 | 0.084 | 0.059 | 0.059 |
 
 Bold marks a wrong answer.
 
@@ -63,16 +63,17 @@ both matter.
 | other legitimate (26) | 92% | 15% | 88% | 58% | 35% |
 
 The split is not where it was expected. Arm C largely **fixed**
-verification messages (72% -> 22%): one-time codes have a narrow,
-distinctive vocabulary, and the private training ham contains thousands
-of them, so the pattern generalised. What it did not fix is everything
-else, which barely moved (92% -> 88%).
+verification messages (72% -> 16%): one-time codes have a
+narrow, distinctive vocabulary, and the private training ham contains
+thousands of them, so the pattern generalised. What it did not fix is
+everything else, which barely moved (92% -> 88%).
 
-The messages still flagged are courier notifications, account and payment
-notices, and onboarding - five international-courier delivery texts, four
-rideshare onboarding messages, four telco payment and account alerts, a
-bank card security alert. (Senders are described rather than named: the
-list is kept out of this repo.) Those
+The 28 messages still flagged are courier notifications, account and
+payment notices, onboarding and card alerts - a few international-courier
+delivery texts, rideshare onboarding, telco payment and account alerts, a
+bank card security alert. (Senders are described rather than named, and
+counts per category are left out, because the per-sender list is kept out
+of this repo.) Those
 are exactly the flows NC State's phishing impersonates. A genuine courier
 delivery notice and a fake one share almost every word; the difference is
 the sender and the domain, which a bag of words cannot see. Teaching the
@@ -98,7 +99,7 @@ present). Everything is computable offline from the public suffix list,
 because the extension never touches the network.
 
 It helps, and not enough: false positives on the Australian set fall
-**48.3% -> 34.5%** with recall holding at 97.9%.
+**48.3% -> 34.5%** with recall holding at 97.6%.
 
 Breaking down the messages it still gets wrong says why:
 
@@ -137,10 +138,10 @@ bug costs recall and never manufactures a false accusation.
 Measured before wiring it in:
 
 - clears **14 of 58** legitimate Australian messages
-- wrongly clears **0 of 628** held-out phishing campaigns
+- wrongly clears **0 of 630** held-out phishing campaigns
 
 Result: Australian false positives **34.5% -> 22.4%**, recall
-unchanged at 97.9%, corpus F1 0.944.
+unchanged at 97.6%, corpus F1 0.943.
 
 What remains is 13 messages, and the composition has changed
 completely:
