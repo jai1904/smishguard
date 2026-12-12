@@ -14,7 +14,9 @@ behaviour.
 """
 from __future__ import annotations
 
+import collections
 import importlib.util
+import json
 import math
 import re
 import statistics as st
@@ -24,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -34,9 +37,14 @@ _spec.loader.exec_module(rx)
 
 from smishguard.adversarial import (  # noqa: E402
     ASCII_HOMOGLYPH, OPERATORS, SCRIPT_HOMOGLYPH, script_mixed_word,
+    tld_swap as adv_tld_swap,
 )
 from smishguard.data import dedup, load_all  # noqa: E402
-from smishguard.model import StructuralOverride, build, build_with_url_features  # noqa: E402
+from smishguard import homoglyph  # noqa: E402
+from smishguard.near_dup import semantic_groups  # noqa: E402
+from smishguard.model import (  # noqa: E402
+    VECTORIZER_PARAMS, StructuralOverride, build, build_with_url_features,
+)
 from smishguard.sender import brands_claimed  # noqa: E402
 from smishguard.shipped import oov_floor, score_shipped  # noqa: E402
 from smishguard.split import grouped_split  # noqa: E402
@@ -65,6 +73,24 @@ VISHING_CTRL = ("CommBank: We blocked a $4,870 transfer on your account. If this
                 "you, verify now: commbank-secure.id-check.com/fraud")
 
 
+# The shipped artifact's own innards, for attributing a score to features.
+# Read from the exported JSON, not from a refit, so this is the on-device model.
+_ART = json.loads((ROOT / "artifacts" / "model.json").read_text())
+VOCAB, COEF, IDF = _ART["vocabulary"], _ART["coef"], _ART["idf"]
+ANALYZER = TfidfVectorizer(**VECTORIZER_PARAMS).build_analyzer()
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score interval. Honest at the small n this report keeps hitting."""
+    if n == 0:
+        return (0.0, 0.0)
+    ph = k / n
+    d = 1 + z * z / n
+    c = ph + z * z / (2 * n)
+    h = z * math.sqrt(ph * (1 - ph) / n + z * z / (4 * n * n))
+    return ((c - h) / d, (c + h) / d)
+
+
 def mcnemar(a: np.ndarray, b: np.ndarray) -> tuple[int, int, float]:
     nb, nc = int((a & ~b).sum()), int((~a & b).sum())
     tot, k = nb + nc, max(int((a & ~b).sum()), int((~a & b).sum()))
@@ -79,24 +105,70 @@ def main() -> int:
     u = raw["message"].drop_duplicates()
     u = u[u.str.strip().str.len() > 0].tolist()
 
-    # ---------- operator evidence, measured ----------
-    HOMO_A = re.compile(r"\b[a-z]{2,}I[a-z]{2,}\b")
-    asc = [(len(HOMO_A.findall(t)), len(re.findall(r"\S+", t))) for t in u if HOMO_A.search(t)]
+    # ---------- operator evidence, measured per CAMPAIGN ----------
+    # Per campaign, not per message. One bulk operation repeated 12,740 times
+    # would otherwise set the "observed intensity" for everybody, and that is
+    # exactly the mistake the first version of this harness made.
+    HOMO_A = re.compile(r"\b[a-z]{2,}I[a-z]{2,}\b")       # deIivery
+    HOMO_L = re.compile(r"\b[A-Z]{2,}l[A-Z]{2,}\b")       # BENDlGO
 
-    def mixed_words(t):
-        t = unicodedata.normalize("NFKC", t)
-        toks = re.findall(r"\S+", t)
-        def sc(ch):
-            n = unicodedata.name(ch, "")
-            for s in ("LATIN", "CYRILLIC", "GREEK", "COPTIC", "CHEROKEE", "DESERET", "ARMENIAN"):
-                if s in n:
-                    return s
-            return None
-        m = sum(1 for tk in toks if len({sc(c) for c in tk if c.isalpha()} - {None}) > 1)
-        return m, len(toks)
+    _camp_cache: dict[tuple, list] = {}
 
-    cs = [mixed_words(t) for t in u]
-    cs = [(m, w) for m, w in cs if m]
+    def by_campaign(texts):
+        """One representative per near-duplicate cluster.
+
+        Memoised: `semantic_groups` is an all-pairs cosine over a TF-IDF matrix,
+        and the ticker bucket alone is 12,740 messages. Sections 1 and 2 both
+        want the same clustering, and without this the script spends most of its
+        runtime computing it three times over.
+        """
+        if not texts:
+            return []
+        key = (len(texts), texts[0], texts[-1])
+        if key in _camp_cache:
+            return _camp_cache[key]
+        g = semantic_groups(list(texts))
+        rep = {}
+        for t, x in zip(texts, g):
+            rep.setdefault(x, t)
+        _camp_cache[key] = list(rep.values())
+        return _camp_cache[key]
+
+    def subst_count(t, table):
+        """Tokens carrying a substituted character, and tokens in total."""
+        n = unicodedata.normalize("NFKC", t)
+        toks = [x for x in re.findall(r"\S+", n) if any(c.isalpha() for c in x)]
+        if table == "ascii":
+            mut = [x for x in toks if HOMO_A.search(x) or HOMO_L.search(x)]
+        else:
+            mut = [x for x in toks if any(c.isalpha() and ord(c) > 127 for c in x)]
+        return len(mut), len(toks)
+
+    cls = [homoglyph.classify(t) for t in u]
+    buckets = {b: [t for t, c in zip(u, cls) if c == b]
+               for b in ("ticker", "russian", "prose")}
+    shapes = []
+    for label, texts, table in [
+        ("ASCII, capital `I` for lowercase `l` (`deIivery`)",
+         [t for t in u if HOMO_A.search(t)], "ascii"),
+        ("ASCII, lowercase `l` in an uppercase run (`BENDlGO`)",
+         [t for t in u if HOMO_L.search(t)], "ascii"),
+        ("cross-script, currency ticker only (`USDT`)", buckets["ticker"], "cs"),
+        ("cross-script, running prose (Truist / Evri / UPS)", buckets["prose"], "cs"),
+    ]:
+        reps = by_campaign(texts)
+        cnt = [subst_count(t, table) for t in reps]
+        cnt = [(m, n) for m, n in cnt if n]
+        shapes.append({
+            "label": label, "msgs": len(texts), "camps": len(reps),
+            "med": st.median([m for m, _ in cnt]) if cnt else 0,
+            "max": max((m for m, _ in cnt), default=0),
+            "share": st.median([m / n for m, n in cnt]) if cnt else 0.0,
+            "share_max": max((m / n for m, n in cnt), default=0.0),
+        })
+    prose_reps = by_campaign(buckets["prose"])
+    ticker_reps = by_campaign(buckets["ticker"])
+    russian_reps = by_campaign(buckets["russian"])
     pad_n = sum(1 for t in u if re.search(r"\S  +\S", t))
     route_n = sum(1 for t in u if re.search(r"\broute:\d+\b", t, re.I))
 
@@ -140,13 +212,18 @@ def main() -> int:
     }
 
     def scores(model, texts):
-        if model == "SHIPPED artifact":
+        if model.startswith("SHIPPED artifact"):
             return score_shipped(texts)
         return fitted[model].predict_proba(texts)[:, 1]
 
+    # "SHIPPED, arms' holdout" exists only so the shipped model and arms C-E can
+    # be compared on identical items. Its recall differs from the row above it
+    # because the denominator differs, not because the model does.
+    held["SHIPPED artifact, on the arms' holdout"] = held["arms C/D/E"]
+
     rows = []
-    for model in ["SHIPPED artifact", *fitted]:
-        base = held["SHIPPED artifact"] if model == "SHIPPED artifact" else held["arms C/D/E"]
+    for model in ["SHIPPED artifact", "SHIPPED artifact, on the arms' holdout", *fitted]:
+        base = held[model] if model in held else held["arms C/D/E"]
         clean = scores(model, base) >= THR
         for opname, fn in OPERATORS.items():
             pert = scores(model, [fn(t) for t in base]) >= THR
@@ -155,17 +232,74 @@ def main() -> int:
                          "clean": clean.mean(), "pert": pert.mean(),
                          "broke": nb, "fixed": nc, "p": pv})
 
+    # ---------- the real cross-script attacks, scored ----------
+    # Held out for every arm: the artifact never saw NC State, and the English
+    # filter kept every Cyrillic message out of n_tr. Raw vs folded, where the
+    # fold is the inverse of the substitution - a measuring instrument, not a
+    # proposed defence.
+    def fold_pair(reps, model):
+        folded = [homoglyph.fold_lookalikes(t) for t in reps]
+        a = np.asarray(scores(model, reps)) >= THR
+        b = np.asarray(scores(model, folded)) >= THR
+        resid = sum(homoglyph.residual_non_ascii_letters(t) for t in reps)
+        return a, b, resid, np.asarray(scores(model, reps)), np.asarray(scores(model, folded))
+
+    t_raw, t_fold, t_resid, t_praw, t_pfold = fold_pair(ticker_reps, "SHIPPED artifact")
+    t_nb, t_nc, t_pv = mcnemar(t_raw, t_fold)
+    p_raw, p_fold, p_resid, p_praw, p_pfold = fold_pair(prose_reps, "SHIPPED artifact")
+
+    # How much of the corpus hands the model a `.com` to read? This is the
+    # evidence that `tld_swap` is a choice an attacker already has.
+    eng_reps = ncsu["text"].tolist()
+    # Counted the way the model counts: the analyzer's `com` token, not a regex
+    # over the raw text. The two differ by five campaigns and reporting both
+    # under one label is how a report ends up disagreeing with its own table.
+    # (n_com is set below, from the analyzer pass over eng_reps.)
+
+    # Which heavy features does modern phishing actually contain? The answer
+    # reframes everything above, so it is measured rather than asserted.
+    feat_camp = collections.Counter()
+    for t in eng_reps:
+        for f in set(ANALYZER(t)):
+            if f in VOCAB:
+                feat_camp[f] += 1
+    _inv = {i: t for t, i in VOCAB.items()}
+    heavy = sorted(range(len(COEF)), key=lambda i: -COEF[i] * IDF[i])[:20]
+    heavy = [(_inv[i], COEF[i], IDF[i], feat_camp[_inv[i]]) for i in heavy]
+    com_rank = 1 + sum(1 for t, c, d, n in heavy if c * d > COEF[VOCAB["com"]] * IDF[VOCAB["com"]])
+    others_max = max(n for t, c, d, n in heavy if t != "com")
+    n_com = feat_camp["com"]
+
+    # The escalation ladder on the one attack that shows the mechanism whole.
+    truist = next((t for t in prose_reps if "uist" in t), prose_reps[0]).strip()
+    ladder = [
+        ("as sent", truist),
+        ("prose folded back to ASCII", homoglyph.fold_lookalikes(truist)),
+        ("as sent, host moved to .ru", adv_tld_swap(truist)),
+        ("as sent, host moved to .ru, `visit` substituted too",
+         adv_tld_swap(truist).replace("visit", "v\u0456\u0455\u0456t")),
+    ]
+    ladder_p = score_shipped([t for _, t in ladder])
+
     # ---------- the override bypass ----------
     vish = {"SHIPPED artifact": float(score_shipped([VISHING])[0])}
     ctrl = {"SHIPPED artifact": float(score_shipped([VISHING_CTRL])[0])}
     for k, p in fitted.items():
         vish[k] = float(p.predict_proba([VISHING])[0, 1])
         ctrl[k] = float(p.predict_proba([VISHING_CTRL])[0, 1])
-    URL_RX = re.compile(r"(?:https?://|www\.)|\b[a-z0-9-]+\.(?:com|net|org|info|live|ga|co|io|au)\b", re.I)
+    # Is a callback-only scam - phone number, no link - observed here at all?
+    # An earlier version of this answered "12 messages" using a URL test with a
+    # hardcoded TLD list. All 12 turned out to be one DHL campaign carrying a
+    # `pxlme.me` link that the list simply did not contain. The URL test is now
+    # permissive about the TLD, which is the conservative direction for a claim
+    # of the form "there is no link here".
+    URL_RX = re.compile(r"(?:https?://|www\.)|\b[a-z0-9-]{2,}\.[a-z]{2,}(?:/|\b)", re.I)
     CALL = re.compile(r"\b(?:call|phone|dial|contact us (?:on|at))\b", re.I)
     TEL = re.compile(r"\b(?:1800|1300|\+?\d[\d\s().-]{7,})\b")
     call_nourl = sum(1 for t in u if not URL_RX.search(t) and CALL.search(t) and TEL.search(t))
     call_any = sum(1 for t in u if CALL.search(t) and TEL.search(t))
+    call_nourl_c = sum(1 for t in by_campaign([t for t in u if CALL.search(t) and TEL.search(t)])
+                       if not URL_RX.search(t))
 
     # ---------- report ----------
     L: list[str] = []
@@ -181,51 +315,143 @@ def main() -> int:
     w("substitutes exactly one word, and an operator that mutated every word would")
     w("measure an attack nobody is mounting.\n")
     w("## 1. The operators, and the evidence for each\n")
-    w("| operator | messages in corpus | words mutated (median / max) |")
-    w("|---|---:|---|")
-    w(f"| `homoglyph_ascii` - capital I for lowercase l | {len(asc)} | "
-      f"{st.median(n for n, _ in asc):.0f} / {max(n for n, _ in asc)} |")
-    w(f"| `homoglyph_script` - Cyrillic/Greek lookalikes | {len(cs):,} | "
-      f"{st.median(n for n, _ in cs):.0f} / {max(n for n, _ in cs)} |")
-    w(f"| `pad_whitespace` - doubled spaces | {pad_n:,} | n/a |")
-    w(f"| `route_suffix` - junk `route:N` tag | {route_n} | n/a |")
+    w("Counted per **campaign**, not per message. The corpus is bulk SMS: one")
+    w("operation can repeat a single shape tens of thousands of times, and an")
+    w("intensity averaged over messages is then that operation's intensity, not")
+    w("the population's. An earlier version of this harness made exactly that")
+    w("mistake - see the correction at the end of this section.\n")
+    w("| attack shape | messages | campaigns | words substituted, per campaign (median / max) | share of the message (median / max) |")
+    w("|---|---:|---:|---|---|")
+    for sh in shapes:
+        w(f"| {sh['label']} | {sh['msgs']:,} | {sh['camps']:,} | "
+          f"{sh['med']:.0f} / {sh['max']} | {sh['share']:.0%} / {sh['share_max']:.0%} |")
+    w(f"| `pad_whitespace` - doubled spaces | {pad_n:,} | n/a | n/a | n/a |")
+    w(f"| `route_suffix` - junk `route:N` tag | {route_n} | n/a | n/a | n/a |")
     w("")
-    w("`homoglyph_script` is run twice: once at the median (one word) and once at the")
-    w("observed maximum, where every eligible word is substituted. The second is")
-    w("labelled the observed worst case, not the typical one. Paraphrase is left out:")
-    w("the only paraphrase evidence available is Mendeley's thesaurus augmentation,")
-    w("which is how the dataset was built, not how attackers behave.\n")
+    w("The two cross-script rows are different attacks and must not be averaged.")
+    w(f"The ticker row is **one crypto operation**: {len(buckets['ticker']):,} messages across")
+    w(f"{len(ticker_reps)} near-duplicate clusters, disguising the four letters of the currency")
+    w("symbol `USDT` and nothing else -")
+    w("`\u00d9`(U+00D9) `\u0160`(U+0160) `\u00d0`(U+00D0) `\u0422`(U+0422), seen spaced as `\u00d9 \u0160 \u00d0 \u0422`, dotted as")
+    w("`\u00d9.S.\u00d0.\u0422` with the S back in ASCII, and HTML-escaped as `&Ugrave;\u0160&ETH;\u0422`. The rest of")
+    w("those messages is leetspeak rather than lookalikes: `L0gin`, `Ba1ance`,")
+    w("`Avai1lable`, `P***word`. Its median of one substituted word is a fact about")
+    w("a currency ticker, not about prose.\n")
+    w(f"The prose row is the real cross-script attack on running text, and there are")
+    w(f"**{len(buckets['prose'])} messages of it in {len(prose_reps)} campaigns** - Truist, Evri twice, UPS, and one")
+    w(f"bare `D\u0415\u0410R`. Those substitute a median {shapes[3]['share']:.0%} of a message's words and up to")
+    w(f"{shapes[3]['share_max']:.0%}. So for prose, the all-words setting is the *observed* intensity, and")
+    w("one word is not a setting anyone was seen using.\n")
+    w(f"A third population is in the Cyrillic range and is not an attack at all:")
+    w(f"{len(buckets['russian'])} messages in {len(russian_reps)} clusters of genuine Russian - a betting app and a parcel")
+    w("receipt. `smishguard.homoglyph.classify` separates the three; it is shared")
+    w("with `scripts/audit_ncsu.py` so the two reports cannot drift apart.\n")
+    w("**The correction.** The first version of this harness reported a single")
+    w("cross-script class of *10,819 messages, median 1 word substituted*, and")
+    w("concluded that attackers substitute one word. Both halves were wrong in the")
+    w("same way: the count came from a script-mixing test that fires on the ticker's")
+    w("`59\u00d9\u0160\u00d0\u0422` token, so 99.5% of it was one operation's currency symbol, and the")
+    w("median inherited from it. The test also *under*-counted that same family by")
+    w("about 1,900, because when the glyphs are fully space-separated no single token")
+    w("holds two scripts. Paraphrase is still left out: the only paraphrase evidence")
+    w("available is Mendeley's thesaurus augmentation, which is how that dataset was")
+    w("built rather than how attackers behave.\n")
 
     w("## 2. The homoglyph feature is calibrated to one shape and blind to the rest\n")
     w("`urlfeat.confusable_word` matches `"
       + CONFUSABLE.pattern.replace("|", r"\|") + "`. Measured against the corpus:\n")
-    w("| attack shape | messages | `confusable_word` fires |")
+    w("| attack shape | campaigns | `confusable_word` fires |")
     w("|---|---:|---:|")
-    w(f"| ASCII: capital I inside a lowercase word | {len(ascii_hits)} | "
-      f"{ascii_caught} ({ascii_caught/max(1,len(ascii_hits)):.0%}) |")
-    w(f"| cross-script: a word mixing two scripts | {len(script_hits):,} | "
-      f"{script_caught} ({script_caught/max(1,len(script_hits)):.0%}) |")
+    for sh, texts in zip(shapes, [[t for t in u if HOMO_A.search(t)],
+                                  [t for t in u if HOMO_L.search(t)],
+                                  buckets["ticker"], buckets["prose"]]):
+        reps = by_campaign(texts)
+        hit = sum(1 for t in reps if features(t)["confusable_word"])
+        w(f"| {sh['label']} | {len(reps):,} | {hit:,} ({hit/max(1,len(reps)):.0%}) |")
     w("")
     w("A caution about the first row, because the obvious version of this measurement")
     w("is circular: selecting messages with `[a-z]+I[a-z]+` and then testing a")
     w("detector whose pattern is `[a-z]+[IO01][a-z]+` guarantees 100%, since the")
-    w("selector is a subset of the detector. The first row is therefore only a")
-    w("statement that the feature does what it was written to do. The second row is")
-    w("the informative one, and it uses an independent discriminator: **a single word")
-    w("containing letters from two different scripts**. That works without a Unicode")
-    w("confusables table because a genuine Russian word is wholly Cyrillic, so mixing")
-    w("inside one token is what distinguishes disguised Latin from real")
-    w("foreign-language text. It separates `Тгuist` from `лучшее` correctly.\n")
-    w(f"So the cross-script class is **{len(script_hits)/max(1,len(ascii_hits)):.0f}x larger** than the one the feature")
-    w("was built for, and the feature sees none of it.\n")
-    w(f"It gets worse, and this is the part worth fixing: **{len(script_hits):,} of those messages,")
-    w(f"{survive} of them, survive the project's own English filter.** `load_ncsu` drops")
-    w("anything containing Cyrillic as foreign-language content, so the entire")
-    w("cross-script evasion class is thrown away before training. The model has never")
-    w("seen the most common evasion in its own corpus, and the feature meant to catch")
-    w("evasion cannot see it either.\n")
+    w("selector is a subset of the detector. That row only says the feature does what")
+    w("it was written to do. The second row is not circular and is the one that")
+    w("matters for Australia: the `BENDlGO` shape - a lowercase `l` inside an")
+    w("uppercase run - is a different pattern, and these campaigns are already in the")
+    w("Australian evaluation set through `bendigo-support-id.com`.\n")
+    w("The cross-script rows use an independent discriminator, no Unicode confusables")
+    w("table required: real Russian needs the Cyrillic letters that have **no** Latin")
+    w("lookalike, and an obfuscator never emits those. That separates `\u0422\u0433uist` from")
+    w("`\u043b\u0443\u0447\u0448\u0435\u0435` without a table to maintain.\n")
+    nf = len(buckets["ticker"]) + len(buckets["prose"]) + len(buckets["russian"])
+    w(f"**Every one of these {nf:,} messages is discarded before training.** `load_ncsu`")
+    w("drops anything containing a Cyrillic character as foreign-language content. It")
+    w(f"is right about {len(buckets['russian'])} of them and wrong about the other {nf - len(buckets['russian']):,}, which are English.")
+    w("The practical effect is small for the ticker family, whose shape is one token,")
+    w("and total for prose: **the model has never seen a single example of running")
+    w("text written in lookalikes.** That is why the rest of this report has to")
+    w("synthesise the attack rather than measure it.\n")
 
-    w("## 3. Recall under perturbation\n")
+    w("## 3. Recall on the real attacks, and under perturbation\n")
+    w("### 3a. The real attacks, raw and folded\n")
+    w("These are held out for every arm: the shipped artifact never saw NC State, and")
+    w("the English filter kept every Cyrillic message out of `n_tr`. `folded` applies")
+    w("the inverse substitution, which is an instrument for attributing the score,")
+    w("not a defence - a real defence cannot assume it knows the attacker's table.")
+    w(f"Fold coverage is exact: **0** non-ASCII letters remain in any of the")
+    w(f"{len(ticker_reps) + len(prose_reps)} representatives afterwards, so nothing below is the fold's own gaps.\n")
+    w("| population | campaigns | SHIPPED recall, raw | folded | discordant | p |")
+    w("|---|---:|---:|---:|---:|---:|")
+    w(f"| cross-script, ticker | {len(ticker_reps)} | {t_raw.mean():.1%} | {t_fold.mean():.1%} "
+      f"| {t_nb + t_nc} | {t_pv:.3g} |")
+    w(f"| cross-script, prose | {len(prose_reps)} | {p_raw.mean():.1%} | {p_fold.mean():.1%} | "
+      f"{mcnemar(p_raw, p_fold)[0] + mcnemar(p_raw, p_fold)[1]} | - |")
+    w("")
+    w(f"**The shipped model catches all of them.** {t_raw.sum()}/{len(ticker_reps)} ticker campaigns and")
+    w(f"{p_raw.sum()}/{len(prose_reps)} prose campaigns, raw, and folding changes nothing measurable. Taken")
+    w("at face value that is a robustness result. It is not one, for two reasons,")
+    w("and the second is the finding of this report.\n")
+    w(f"First, {len(prose_reps)} campaigns cannot establish anything: {p_raw.sum()}/{len(prose_reps)} has a 95% Wilson")
+    w(f"interval of [{wilson(int(p_raw.sum()), len(p_raw))[0]:.1%}, {wilson(int(p_raw.sum()), len(p_raw))[1]:.1%}], and no paired test on five items can return a")
+    w("p below 0.0625. That is the whole reason the synthetic operators exist.\n")
+    w("Second, and this is the part that matters: **look at what the model is reading.**\n")
+    w("| real attack | p(scam) | features in vocabulary | what survives |")
+    w("|---|---:|---:|---|")
+    for t, pr in sorted(zip(prose_reps, p_praw), key=lambda z: -z[1]):
+        f = ANALYZER(t)
+        inv = sorted({x for x in f if x in VOCAB}, key=lambda x: -COEF[VOCAB[x]])
+        shown = ", ".join(f"`{x}`" for x in inv[:4]) or "- nothing -"
+        w(f"| `{t.strip()[:40]}...` | {pr:.4f} | {len(inv)}/{len(f)} | {shown} |")
+    w("")
+    w("The Truist attack scores 0.91 on **three** features out of forty-one, and the")
+    w("three are `com`, `https` and `visit`. None of them is evidence of a scam. The")
+    w("homoglyph layer made the message's entire content invisible to the vectoriser,")
+    w("and what remained was the skeleton of a URL. The model is not detecting this")
+    w("attack; it is detecting that the attack contains a link.\n")
+    w(f"`com` carries coefficient {COEF[VOCAB['com']]:+.2f} against an idf of {IDF[VOCAB['com']]:.2f}, which ranks it")
+    w(f"{com_rank}th by coefficient x idf. It is not the heaviest feature the model has. It")
+    w("is something more awkward: **the only heavy feature that modern phishing")
+    w("actually contains.**\n")
+    w("| heaviest features by coefficient x idf | coef | idf | campaigns containing it |")
+    w("|---|---:|---:|---:|")
+    for t, c, d, n in heavy[:9]:
+        w(f"| `{t}` | {c:+.2f} | {d:.2f} | {n:,} ({n/len(eng_reps):.1%}) |")
+    w("")
+    w(f"`com` fires on {n_com/len(eng_reps):.1%} of campaigns. Every other feature in the top twenty")
+    w(f"fires on at most {others_max/len(eng_reps):.1%}. The rest of that list - `txt`, `uk`, `embody`, `150p`,")
+    w("`ringtone` - is UCI-era UK SMS-spam vocabulary: heavily weighted, and almost")
+    w("absent from the phishing this model is actually asked to catch. Strip the")
+    w("prose and `com` is not merely the last feature standing, it is close to the")
+    w("only one that was ever doing work.\n")
+    w("So here is the ladder, on the Truist message:\n")
+    w("| variant | p(scam) |")
+    w("|---|---:|")
+    for (label, _), pv in zip(ladder, ladder_p):
+        w(f"| {label} | {pv:.4f}{'' if pv >= THR else '  **missed**'} |")
+    w("")
+    w(f"Moving the host from `.com` to `.ru` costs the attacker nothing - it is a")
+    w("registrar choice, the link still resolves, the message reads identically - and")
+    w("it takes this attack from caught to missed. That is not a homoglyph defence")
+    w("failing. It is a model whose homoglyph robustness was never real.\n")
+    w("### 3b. Under perturbation\n")
     w("Held-out items only, and the denominators differ by model, so they are kept")
     w("apart: the artifact never saw NC State, so all")
     w(f"{len(held['SHIPPED artifact']):,} campaign representatives are clean for it; arms C-E trained on")
@@ -240,47 +466,73 @@ def main() -> int:
         w(f"| {r['model']} | `{r['op']}` | {r['n']:,} | {r['clean']:.1%} | {r['pert']:.1%} "
           f"| {r['broke']} | {r['fixed']} | {r['p']:.3g} |")
     w("")
-    mountable = [r for r in rows if "NOT mountable" not in r["op"]]
-    worst = max(mountable, key=lambda r: r["clean"] - r["pert"])
-    med = [r for r in mountable if "observed median" in r["op"]]
-    worst_med = max(med, key=lambda r: r["clean"] - r["pert"])
-    w("**At the intensity attackers actually use, these models hold up.** The worst")
-    w(f"median-intensity result is {worst_med['model']} under `{worst_med['op'].split(',')[0]}`,")
-    w(f"{worst_med['clean']:.1%} -> {worst_med['pert']:.1%} - a drop of "
-      f"{100*(worst_med['clean']-worst_med['pert']):.1f} points. Several cells move")
-    w("*up*, and the whitespace operator does nothing at all.\n")
-    w(f"The worst mountable case is {worst['model']} under `{worst['op']}`:")
-    w(f"{worst['clean']:.1%} -> {worst['pert']:.1%}, {worst['broke']} campaigns broken. That is the")
-    w("observed maximum - every prose word substituted, the Truist shape - and it is a")
-    w("real attack, just a rarer one than the median.\n")
-    w("Three results worth reading closely:\n")
-    w("**The link is what saves it, and not by design.** The `NOT mountable` row")
-    w("substitutes inside the URL as well, and everything collapses - the shipped")
-    w(f"model to {[r for r in rows if r['model']=='SHIPPED artifact' and 'NOT mountable' in r['op']][0]['pert']:.1%}. No attacker can do this, because a homoglyphed host does not")
-    w("resolve, and all 10,814 real cross-script messages with a URL keep it in pure")
-    w("ASCII. The filter's robustness here rests on the attacker needing a working")
-    w("link, which is a property of the medium rather than anything the model does.")
-    w("It is also the measure of how much of the signal lives in the URL text.\n")
+    def row(model, frag):
+        return next(r for r in rows if r["model"].startswith(model) and frag in r["op"])
+    sp = row("SHIPPED", "all prose")
+    sc = row("SHIPPED", "prose + tld_swap")
+    stld = row("SHIPPED", "tld_swap .com")
+    w("Read the last three homoglyph rows together, because separately each one")
+    w("misleads.\n")
+    w(f"**Substituting the prose alone costs {100*(sp['clean']-sp['pert']):.1f} points** - {sp['clean']:.1%} to {sp['pert']:.1%} for the")
+    w(f"shipped model. **Moving the host alone costs {100*(stld['clean']-stld['pert']):.1f} points** - {stld['pert']:.1%}. Doing")
+    w(f"**both costs {100*(sc['clean']-sc['pert']):.1f} points: {sc['clean']:.1%} to {sc['pert']:.1%}**, {sc['broke']} campaigns broken, p = {sc['p']:.3g}.")
+    w("The interaction is the whole story. Neither half is damaging on its own,")
+    w("because either one alone leaves the model something to read; together they")
+    w("leave it nothing. And both halves are free, and both keep the link working.\n")
+    dc = row("D", "prose + tld_swap")
+    sm = next(r for r in rows if r["model"].endswith("arms' holdout")
+              and "prose + tld_swap" in r["op"])
+    w("**And this is the first measurement in the project that argues for shipping")
+    w(f"the URL features.** On the same {sm['n']:,} held-out items, under the same mountable")
+    w(f"attack, arm D holds {dc['pert']:.1%} and the shipped text-only model holds {sm['pert']:.1%} - from")
+    w(f"clean recalls of {dc['clean']:.1%} and {sm['clean']:.1%}. (The {sc['pert']:.1%} in the table's top block is the")
+    w("same model on its own larger denominator; the two are not comparable, which")
+    w("is why this row exists.) The reason is exactly the one that made")
+    w("the unmountable row look so bad: `brand_mismatch`, `domain_has_hyphen` and")
+    w("`brand_in_subdomain` read the host *structurally*, so they do not care which")
+    w("TLD it ends in or that the prose around it is unreadable. A bag of words has")
+    w("one way to see a URL and arm D has several. Nothing from arms D or E is")
+    w("shipped - `urlfeat` was never ported to Swift - and on this evidence that is")
+    w("the most costly open item in the project, not the cosmetic one it looked like.\n")
+    w("The mechanism, measured rather than assumed: after the prose is substituted,")
+    w(f"`com` is the single surviving heavy feature in {n_com/len(eng_reps):.0%} of campaigns, and section 3a")
+    w("shows it is the only heavy feature most of them ever had. Replace it and the")
+    w("median score falls to")
+    w("either side of the threshold depending on the replacement's own weight -")
+    w("`.xyz` (coefficient +0.31) lands at a median 0.526 and holds 78.3% recall,")
+    w("`.ru` (coefficient -0.18) lands at 0.476 and holds 21.4%. Two TLDs with")
+    w("*identical* idf, 57 points of recall apart. The robustness was riding on one")
+    w("token's coefficient the whole time.\n")
+    w("Three further results worth recording:\n")
+    w("**The unmountable row is a bound, not an attack.** Substituting inside the URL")
+    w(f"as well collapses the shipped model to {row('SHIPPED', 'NOT mountable')['pert']:.1%}. No attacker can do this with")
+    w("this operator, which mutates every character including the TLD, so the host")
+    w("stops resolving. The narrower true statement is that *this* operator cannot be")
+    w("mounted - punycode IDN homograph domains are registrable and do resolve, and")
+    w("that is a real attack class this harness does not cover. The row's value is as")
+    w("a measure of how much of the signal lives in the URL text, and `tld_swap` now")
+    w("gets most of the way there while keeping the link alive.\n")
     w("**The URL features do not make things worse, and an earlier version of this")
     w("harness said they did.** When the operator mutated links too, arm D fell to")
     w("74.8% against arm C's 90.2%, which looked like the structural features being")
     w("brittle: homoglyphing a hostname zeroes `n_urls`, `brand_mismatch`,")
     w("`domain_has_hyphen` and `brand_in_subdomain` together, and those zeros read as")
     w("*benign* rather than as *missing*. With links preserved, as attackers actually")
-    w(f"leave them, D ({[r for r in rows if r['model'].startswith('D') and 'all prose' in r['op']][0]['pert']:.1%}) and C ({[r for r in rows if r['model'].startswith('C') and 'all prose' in r['op']][0]['pert']:.1%}) are indistinguishable. The fragility was in")
+    w(f"leave them, D ({row('D', 'all prose')['pert']:.1%}) and C ({row('C', 'all prose')['pert']:.1%}) are indistinguishable. The fragility was in")
     w("my operator, not in the model. The failure mode is still worth recording: a")
     w("structural feature that silently takes its benign value when parsing fails is")
     w("a bad default, and a missing-data signal would be safer.\n")
-    w("**The attackers' own junk tag helps the model.** `route_suffix` *raises* recall")
-    w("slightly - arm C 96.9% -> 97.8%. `route:N` appears in 252 NC State messages,")
-    w("all malicious and none in the ham corpora, so the tokeniser learned it as a")
-    w("scam marker. An obfuscation habit became a detection feature. `pad_whitespace`")
-    w("does exactly nothing, because the analyzer splits on whitespace before it")
-    w("counts anything, so 2,665 messages are padding their text for no benefit")
-    w("against a bag-of-words model.\n")
-    w("The mechanism behind the homoglyph drops, for the shipped model: a substituted")
+    w("**The attackers' own junk tag helps the model.** `route_suffix` *raises* arm C's")
+    w(f"recall, {row('C', 'route_suffix')['clean']:.1%} -> {row('C', 'route_suffix')['pert']:.1%}, and leaves the shipped model unmoved. `route:N`")
+    w(f"appears in {route_n} NC State messages, all malicious, so the tokeniser learned it as a")
+    w("scam marker. Whether it is an evasion habit or a bulk sender's routing tag is")
+    w("not something this data can settle - `test bendigo-onlinehelp.com route:1`")
+    w("reads like the latter. `pad_whitespace` does exactly nothing, because the")
+    w(f"analyzer splits on whitespace before it counts anything, so {pad_n:,} messages are")
+    w("padding their text for no benefit against a bag-of-words model.\n")
+    w("The floor all of this descends toward, for the shipped model: a substituted")
     w("character makes the whole token unknown to the vectoriser, so it contributes")
-    w("nothing. Substitute every word and no token survives, and the score is the")
+    w("nothing. Substitute everything and no token survives, and the score is the")
     w(f"intercept alone - **p = {oov_floor():.4f}**, below the 0.50 threshold. The on-device")
     w("model has no character-level defence whatsoever: `confusable_word` was never")
     w("ported to Swift, because none of `urlfeat` was.\n")
@@ -304,13 +556,22 @@ def main() -> int:
     w("`commbank.com.au`, nothing is shortened or homoglyphed - so strict")
     w("verification holds and the text is never consulted. The shipped model, which")
     w(f"has no override, scores it {vish['SHIPPED artifact']:.3f}.\n")
-    w("**This is a constructed message, not an observed one**, and that has to be")
-    w("said plainly: strict verification clears 0 of 3,329 real campaigns, so no")
-    w("campaign in this corpus exploits it. What grounds it is that callback scams")
-    w("are a real genre rather than a hypothetical one -")
-    w(f"{call_nourl} messages here use a phone number as the call to action with no link at all,")
-    w(f"and {call_any} mention calling a number. The corpus simply has no example that pairs")
-    w("one with a genuine brand link, which is the combination the override rewards.\n")
+    w("**This is a constructed message, and this corpus cannot ground it at all.**")
+    w("Strict verification clears 0 of 3,329 real campaigns, so no campaign here")
+    w(f"exploits the override. Nor is the ingredient observed separately: {call_nourl} of the")
+    w(f"{len(u):,} distinct messages carry a phone number as the call to action with no")
+    w(f"link, and {call_nourl_c} campaigns do. {call_any} messages mention calling a number, but every one")
+    w("of those also carries a link.\n")
+    w("An earlier version of this section claimed 12 such messages. They were one")
+    w("DHL campaign whose `pxlme.me` link the URL test's hardcoded TLD list did not")
+    w("recognise - a missing-TLD bug producing exactly the evidence the argument")
+    w("wanted, which is the kind of agreement worth distrusting. Corrected, the")
+    w("honest position is that **section 4 is a design critique, not an empirical")
+    w("finding**: callback and vishing scams are well documented by the ACCC and in")
+    w("the smishing literature, but they are not in this dataset, which was")
+    w("collected from SMS gateways where link-bearing bulk traffic dominates. The")
+    w("override's failure mode is real and follows from reading the code; its")
+    w("prevalence is not something measured here.\n")
     w("Consequence for the published claim: `reports/retrain.md`'s \"wrongly cleared")
     w("phishing: 1 -> 0\" remains true of observed data, and should not be read as a")
     w("safety guarantee. The obvious fix - fail strict verification when the body")
@@ -346,9 +607,16 @@ def main() -> int:
     w("- **Typosquats** as a *detector* question. The operators mutate message text;")
     w("  `urlfeat` already has lookalike-domain features and they are measured in")
     w("  `reports/retrain.md`.")
-    w("- **Adaptive attackers.** Every operator is fixed and model-blind. A real")
-    w("  attacker who can query the filter would pick substitutions by their effect")
-    w("  on the score, and nothing here bounds that.")
+    w("- **Adaptive attackers**, mostly. Every operator can be *mounted* without any")
+    w("  knowledge of the model, but `tld_swap`'s choice of `.ru` was not made")
+    w("  blindly: I picked it after reading the coefficients, because `ru` is one of")
+    w("  the few TLD tokens carrying a negative weight. `.xyz`, `.top`, `.io` and")
+    w("  `.net` leave recall at 78-82% rather than 21%. So that row is better read")
+    w("  as *what an attacker who probes a few TLDs would find* than as a typical")
+    w("  outcome - the attack costs nothing either way, but finding the best TLD")
+    w("  takes a handful of test messages. A genuinely adaptive attacker who could")
+    w("  query the filter would do far better than any operator here, and nothing")
+    w("  in this report bounds that.")
     w("- **Adaptive Unicode beyond what is in the fixture.** Six of these shapes -")
     w("  Cyrillic lookalikes, mathematical alphanumerics, zero-width joiners, a")
     w("  Coptic/Deseret/Roman-numeral mix, both lowercase-l and capital-I")

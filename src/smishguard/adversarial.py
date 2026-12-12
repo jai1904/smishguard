@@ -2,26 +2,37 @@
 
 Every operator here is something attackers were observed doing in the NC State
 corpus, applied at the intensity they were observed using. That constraint is
-the whole point: an operator nobody uses measures an attack nobody is mounting,
-and a "substitute every word" operator would overstate fragility, because the
-median real homoglyph message substitutes exactly ONE word.
+the whole point: an operator nobody uses measures an attack nobody is mounting.
 
-Evidence and intensity, measured in `scripts/adversarial_harness.py`:
+Counted per campaign, not per message, because one bulk operation can repeat a
+single shape tens of thousands of times. `smishguard.homoglyph` splits the
+corpus's Cyrillic messages into the three unrelated populations they actually
+are; only the third is a cross-script attack on running text:
 
-  operator            observed messages   words mutated (median / max)
-  homoglyph_ascii                    84                      1 / 3
-  homoglyph_script               10,819                     1 / 20
-  pad_whitespace                  2,665                          n/a
-  route_suffix                      252                          n/a
+  shape                                 messages  campaigns  words substituted
+                                                             (median / max)
+  ASCII, capital I for l (`deIivery`)         84         37          1 /  3
+  ASCII, lowercase l in caps (`BENDlGO`)      30         13          1 /  1
+  cross-script, ticker only (`USDT`)      12,740        287          1 /  4
+  cross-script, running prose             8          5          4 / 24
+  pad_whitespace                           2,665        n/a            n/a
+  route_suffix                               252        n/a            n/a
 
-Links are never touched. All 10,814 of the 10,819 cross-script messages that
-contain a URL keep it in pure ASCII, because a homoglyphed host does not
-resolve. `homoglyph_script_and_url` breaks that rule on purpose, to measure
-what the URL features are worth; it is not an attack anyone can mount.
+The two cross-script rows matter separately. The ticker row is one crypto
+operation disguising four letters of a currency symbol and nothing else, so its
+median of one substituted word says nothing about prose. The prose row - Truist,
+Evri, UPS - substitutes a median 45% of a message's words and up to 92%. So
+`homoglyph_script` at `n_words=1` models the ticker family, and the all-prose
+setting models the only cross-script attack on prose this corpus contains.
+An earlier version of this file reported "10,819 messages, median 1 word" for
+all cross-script attacks together; that was the ticker family's shape being
+read as everyone's.
 
-`homoglyph_script` is also run at its observed maximum, where effectively every
-word is substituted - the "Truist" campaign does this - and that arm is labelled
-as the observed worst case rather than the typical one.
+Links are never substituted: a homoglyphed hostname does not resolve, and all
+five prose campaigns keep their URL in ASCII. `homoglyph_script_and_url` breaks
+that rule on purpose, to price the URL features; it is not an attack anyone can
+mount. `tld_swap` is the mountable version of the same idea - it leaves the link
+working and merely registers it somewhere else.
 """
 from __future__ import annotations
 
@@ -29,7 +40,12 @@ import random
 import re
 import unicodedata
 
-# Latin -> lookalike. Only pairs actually seen in the corpus.
+# Latin -> lookalike. Drawn from the pairs seen in the corpus, then completed by
+# hand across the alphabet: 15 of the 26 entries below appear in the real
+# cross-script campaigns, and 11 (В К М Н О Р С У Х х ј) do not. Completing it
+# makes the operator slightly stronger than anything observed, which is the safe
+# direction for a robustness measurement - but it is no longer purely observed,
+# and `homoglyph_script` should not be described as if it were.
 ASCII_HOMOGLYPH = {"l": "I"}                    # deIivery, disabIed, appIepay
 SCRIPT_HOMOGLYPH = {                             # Cyrillic/Greek lookalikes
     "a": "а", "c": "с", "e": "е", "o": "о", "p": "р", "s": "ѕ", "x": "х",
@@ -38,11 +54,13 @@ SCRIPT_HOMOGLYPH = {                             # Cyrillic/Greek lookalikes
     "O": "О", "P": "Р", "T": "Т", "X": "Х", "Y": "У",
 }
 WORD = re.compile(r"[A-Za-z]{4,}")
-# Tokens that carry the link. Attackers do NOT substitute inside these: of the
-# 10,819 cross-script messages in the corpus, 10,814 (100.0%) keep the URL pure
-# ASCII, because a homoglyphed host does not resolve. An operator that mutated
-# the link too would destroy every URL feature at once and overstate fragility -
-# measured, it drops arm D from 97.3% to 74.8% rather than the realistic figure.
+# Tokens that carry the link. Attackers do NOT substitute inside these: all five
+# real cross-script prose campaigns keep the URL in pure ASCII, because a
+# homoglyphed host does not resolve. (Punycode IDN homographs are registrable
+# and do resolve - that is a real attack class - but it is not this one, and an
+# operator that mutates every character including the TLD cannot be mounted at
+# all.) An operator that mutated the link would destroy every URL feature at
+# once and overstate fragility, so this one does not.
 URL_TOKEN = re.compile(r"https?://|\b[A-Za-z0-9-]+\.[A-Za-z]{2,}\b")
 
 
@@ -89,7 +107,13 @@ def homoglyph_ascii(text: str, n_words: int = 1) -> str:
 
 
 def homoglyph_script(text: str, n_words: int = 1) -> str:
-    """Cyrillic/Greek lookalikes. The corpus's 10,819-message shape."""
+    """Cyrillic/Greek lookalikes, `n_words` of them.
+
+    At the default of one word this models the ticker family - 287 campaigns
+    that disguise a currency symbol and leave the prose alone. It is NOT the
+    shape of the corpus's attacks on running text; for that see
+    `homoglyph_script_max`, which is the observed intensity there.
+    """
     out = text
     for w in _target_words(text, n_words, SCRIPT_HOMOGLYPH):
         out = out.replace(w, "".join(SCRIPT_HOMOGLYPH.get(c, c) for c in w))
@@ -97,10 +121,12 @@ def homoglyph_script(text: str, n_words: int = 1) -> str:
 
 
 def homoglyph_script_max(text: str) -> str:
-    """Observed worst case: every eligible PROSE word, link left intact.
+    """Every eligible PROSE word, link left intact. The observed prose intensity.
 
-    This is the Truist/Evri shape: the message body is unreadable to a
-    tokeniser while the link still resolves.
+    This is the Truist/Evri/UPS shape: the message body is unreadable to a
+    tokeniser while the link still resolves. Those five campaigns substitute a
+    median 50% of their words and up to 92%, so this is the typical setting for
+    a cross-script attack on prose rather than an extreme one.
     """
     return homoglyph_script(text, n_words=10_000)
 
@@ -128,10 +154,34 @@ def route_suffix(text: str, seed: int = 0) -> str:
     return f"{text} route:{random.Random(seed).randint(1, 9)}"
 
 
+def tld_swap(text: str, tld: str = "ru") -> str:
+    """Host the same attack under a different top-level domain.
+
+    The cheapest move an attacker has, and the only one here that costs nothing
+    at all: it is a registrar choice, the link still resolves, and the message
+    reads identically. 77.9% of this corpus's campaigns use a `.com` host, so
+    the other 22.1% are the observed evidence that the alternative is available.
+
+    It exists because `com` is the single heaviest feature the shipped model
+    has - coefficient 4.98 against an idf of 4.41 - and after the prose has
+    been homoglyphed it is very often the ONLY feature left. Composed with
+    `homoglyph_script_max` it is the attack this harness could not otherwise
+    see: both halves mountable, neither breaking the link.
+    """
+    return re.sub(r"\.com\b", f".{tld}", text, flags=re.I)
+
+
+def homoglyph_prose_and_tld(text: str) -> str:
+    """The realistic worst case: prose substituted, link working, host elsewhere."""
+    return tld_swap(homoglyph_script_max(text))
+
+
 OPERATORS = {
-    "homoglyph_ascii, 1 word (observed median)": homoglyph_ascii,
-    "homoglyph_script, 1 word (observed median)": homoglyph_script,
-    "homoglyph_script, all prose (observed max)": homoglyph_script_max,
+    "homoglyph_ascii, 1 word (observed)": homoglyph_ascii,
+    "homoglyph_script, 1 word (ticker family's shape)": homoglyph_script,
+    "homoglyph_script, all prose (observed in prose)": homoglyph_script_max,
+    "tld_swap .com -> .ru (mountable, free)": tld_swap,
+    "homoglyph prose + tld_swap (mountable worst case)": homoglyph_prose_and_tld,
     "homoglyph_script + link (NOT mountable)": homoglyph_script_and_url,
     "pad_whitespace": pad_whitespace,
     "route_suffix": route_suffix,

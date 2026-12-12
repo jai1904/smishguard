@@ -206,6 +206,13 @@ sentence running straight on from a link. Wrongly cleared phishing went
 from 1 to 0, and arm D improved on its own because the features were
 reading the wrong domain throughout.
 
+That 1 to 0 counts only the campaigns in this corpus, and it is not a
+claim that the override cannot be bypassed. `reports/adversarial.md`
+section 4 constructs a message strict verification clears: brand named,
+a genuine first-party URL, and the call-to-action in a phone number the
+features never read. No corpus campaign has that shape, so the search
+that produced 1 to 0 could not have found it.
+
 **2. Substring brand matching.** Brands were matched with `brand in
 text`. Harmless with the original 28 entries; the moment the allowlist
 gained ING, `ing` matched *including*, *inspecting*, *signing* and

@@ -208,8 +208,26 @@ Arm C moves +0.0 points. Small enough that the headline recall is not an artifac
 - **It carries no sender.** The sender formats in `reports/sender.md` come
   from the raw corpus; this set is text only, so it cannot evaluate any
   sender-based rule.
-- **It is one-sided.** Recall on 192 attack campaigns and nothing about
-  precision, which is where this project's actual problem is.
+- **It says nothing about cross-script obfuscation, because the corpus
+  has none to say it with.** The English filter drops every message
+  containing a Cyrillic character, so a homoglyphed Australian campaign
+  could never reach this set. Checked rather than assumed: the corpus's 8
+  cross-script prose messages, folded back to ASCII, name Truist, Evri and
+  UPS and **no Australian brand at all**. Nothing was excluded, so the gap
+  is in the data, not in this set's construction - and it would reappear
+  the moment such a campaign existed.
+- **It does contain an ASCII homoglyph attack, and the features miss it.**
+  The `BENDlGO` campaigns - a lowercase `l` inside an uppercase word - have
+  no Cyrillic, so all 30 messages pass the English filter, and they reach
+  this set by naming `bendigo` in `bendigo-support-id.com`. They are
+  therefore scored here, and arm C catches them on the prose. What misses
+  them is `confusable_word`, on 0 of 13 campaigns, measured in
+  `reports/adversarial.md` section 2. So this set's recall is not
+  conditional on the attacker not having tried obfuscation; it is
+  conditional on the *kind* they tried being one the text model happens to
+  survive.
+- **It is one-sided.** Recall on 184 attack campaigns and nothing
+  about precision, which is where this project's actual problem is.
 
 ## 7. What arm C still misses
 

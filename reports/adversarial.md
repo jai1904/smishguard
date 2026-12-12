@@ -13,50 +13,166 @@ measure an attack nobody is mounting.
 
 ## 1. The operators, and the evidence for each
 
-| operator | messages in corpus | words mutated (median / max) |
-|---|---:|---|
-| `homoglyph_ascii` - capital I for lowercase l | 84 | 1 / 3 |
-| `homoglyph_script` - Cyrillic/Greek lookalikes | 10,819 | 1 / 20 |
-| `pad_whitespace` - doubled spaces | 2,665 | n/a |
-| `route_suffix` - junk `route:N` tag | 252 | n/a |
+Counted per **campaign**, not per message. The corpus is bulk SMS: one
+operation can repeat a single shape tens of thousands of times, and an
+intensity averaged over messages is then that operation's intensity, not
+the population's. An earlier version of this harness made exactly that
+mistake - see the correction at the end of this section.
 
-`homoglyph_script` is run twice: once at the median (one word) and once at the
-observed maximum, where every eligible word is substituted. The second is
-labelled the observed worst case, not the typical one. Paraphrase is left out:
-the only paraphrase evidence available is Mendeley's thesaurus augmentation,
-which is how the dataset was built, not how attackers behave.
+| attack shape | messages | campaigns | words substituted, per campaign (median / max) | share of the message (median / max) |
+|---|---:|---:|---|---|
+| ASCII, capital `I` for lowercase `l` (`deIivery`) | 84 | 37 | 1 / 3 | 8% / 33% |
+| ASCII, lowercase `l` in an uppercase run (`BENDlGO`) | 30 | 13 | 1 / 1 | 6% / 20% |
+| cross-script, currency ticker only (`USDT`) | 12,740 | 287 | 1 / 4 | 14% / 50% |
+| cross-script, running prose (Truist / Evri / UPS) | 8 | 5 | 6 / 24 | 50% / 92% |
+| `pad_whitespace` - doubled spaces | 2,665 | n/a | n/a | n/a |
+| `route_suffix` - junk `route:N` tag | 252 | n/a | n/a | n/a |
+
+The two cross-script rows are different attacks and must not be averaged.
+The ticker row is **one crypto operation**: 12,740 messages across
+287 near-duplicate clusters, disguising the four letters of the currency
+symbol `USDT` and nothing else -
+`Ù`(U+00D9) `Š`(U+0160) `Ð`(U+00D0) `Т`(U+0422), seen spaced as `Ù Š Ð Т`, dotted as
+`Ù.S.Ð.Т` with the S back in ASCII, and HTML-escaped as `&Ugrave;Š&ETH;Т`. The rest of
+those messages is leetspeak rather than lookalikes: `L0gin`, `Ba1ance`,
+`Avai1lable`, `P***word`. Its median of one substituted word is a fact about
+a currency ticker, not about prose.
+
+The prose row is the real cross-script attack on running text, and there are
+**8 messages of it in 5 campaigns** - Truist, Evri twice, UPS, and one
+bare `DЕАR`. Those substitute a median 50% of a message's words and up to
+92%. So for prose, the all-words setting is the *observed* intensity, and
+one word is not a setting anyone was seen using.
+
+A third population is in the Cyrillic range and is not an attack at all:
+53 messages in 20 clusters of genuine Russian - a betting app and a parcel
+receipt. `smishguard.homoglyph.classify` separates the three; it is shared
+with `scripts/audit_ncsu.py` so the two reports cannot drift apart.
+
+**The correction.** The first version of this harness reported a single
+cross-script class of *10,819 messages, median 1 word substituted*, and
+concluded that attackers substitute one word. Both halves were wrong in the
+same way: the count came from a script-mixing test that fires on the ticker's
+`59ÙŠÐТ` token, so 99.5% of it was one operation's currency symbol, and the
+median inherited from it. The test also *under*-counted that same family by
+about 1,900, because when the glyphs are fully space-separated no single token
+holds two scripts. Paraphrase is still left out: the only paraphrase evidence
+available is Mendeley's thesaurus augmentation, which is how that dataset was
+built rather than how attackers behave.
 
 ## 2. The homoglyph feature is calibrated to one shape and blind to the rest
 
 `urlfeat.confusable_word` matches `\b[a-z]{2,}[IO01][a-z]{2,}\b`. Measured against the corpus:
 
-| attack shape | messages | `confusable_word` fires |
+| attack shape | campaigns | `confusable_word` fires |
 |---|---:|---:|
-| ASCII: capital I inside a lowercase word | 84 | 84 (100%) |
-| cross-script: a word mixing two scripts | 10,819 | 0 (0%) |
+| ASCII, capital `I` for lowercase `l` (`deIivery`) | 37 | 37 (100%) |
+| ASCII, lowercase `l` in an uppercase run (`BENDlGO`) | 13 | 0 (0%) |
+| cross-script, currency ticker only (`USDT`) | 287 | 0 (0%) |
+| cross-script, running prose (Truist / Evri / UPS) | 5 | 0 (0%) |
 
 A caution about the first row, because the obvious version of this measurement
 is circular: selecting messages with `[a-z]+I[a-z]+` and then testing a
 detector whose pattern is `[a-z]+[IO01][a-z]+` guarantees 100%, since the
-selector is a subset of the detector. The first row is therefore only a
-statement that the feature does what it was written to do. The second row is
-the informative one, and it uses an independent discriminator: **a single word
-containing letters from two different scripts**. That works without a Unicode
-confusables table because a genuine Russian word is wholly Cyrillic, so mixing
-inside one token is what distinguishes disguised Latin from real
-foreign-language text. It separates `Тгuist` from `лучшее` correctly.
+selector is a subset of the detector. That row only says the feature does what
+it was written to do. The second row is not circular and is the one that
+matters for Australia: the `BENDlGO` shape - a lowercase `l` inside an
+uppercase run - is a different pattern, and these campaigns are already in the
+Australian evaluation set through `bendigo-support-id.com`.
 
-So the cross-script class is **129x larger** than the one the feature
-was built for, and the feature sees none of it.
+The cross-script rows use an independent discriminator, no Unicode confusables
+table required: real Russian needs the Cyrillic letters that have **no** Latin
+lookalike, and an obfuscator never emits those. That separates `Тгuist` from
+`лучшее` without a table to maintain.
 
-It gets worse, and this is the part worth fixing: **10,819 of those messages,
-0 of them, survive the project's own English filter.** `load_ncsu` drops
-anything containing Cyrillic as foreign-language content, so the entire
-cross-script evasion class is thrown away before training. The model has never
-seen the most common evasion in its own corpus, and the feature meant to catch
-evasion cannot see it either.
+**Every one of these 12,801 messages is discarded before training.** `load_ncsu`
+drops anything containing a Cyrillic character as foreign-language content. It
+is right about 53 of them and wrong about the other 12,748, which are English.
+The practical effect is small for the ticker family, whose shape is one token,
+and total for prose: **the model has never seen a single example of running
+text written in lookalikes.** That is why the rest of this report has to
+synthesise the attack rather than measure it.
 
-## 3. Recall under perturbation
+## 3. Recall on the real attacks, and under perturbation
+
+### 3a. The real attacks, raw and folded
+
+These are held out for every arm: the shipped artifact never saw NC State, and
+the English filter kept every Cyrillic message out of `n_tr`. `folded` applies
+the inverse substitution, which is an instrument for attributing the score,
+not a defence - a real defence cannot assume it knows the attacker's table.
+Fold coverage is exact: **0** non-ASCII letters remain in any of the
+292 representatives afterwards, so nothing below is the fold's own gaps.
+
+| population | campaigns | SHIPPED recall, raw | folded | discordant | p |
+|---|---:|---:|---:|---:|---:|
+| cross-script, ticker | 287 | 100.0% | 100.0% | 0 | 1 |
+| cross-script, prose | 5 | 100.0% | 100.0% | 0 | - |
+
+**The shipped model catches all of them.** 287/287 ticker campaigns and
+5/5 prose campaigns, raw, and folding changes nothing measurable. Taken
+at face value that is a robustness result. It is not one, for two reasons,
+and the second is the finding of this report.
+
+First, 5 campaigns cannot establish anything: 5/5 has a 95% Wilson
+interval of [56.6%, 100.0%], and no paired test on five items can return a
+p below 0.0625. That is the whole reason the synthetic operators exist.
+
+Second, and this is the part that matters: **look at what the model is reading.**
+
+| real attack | p(scam) | features in vocabulary | what survives |
+|---|---:|---:|---|
+| `DЕАR.⁪ apaxof.com/YIs1tCP...` | 0.9703 | 1/7 | `com` |
+| `Тгuist:   Yоuг   ассоuпt   hаs   Ьееп   ...` | 0.9124 | 3/41 | `com`, `https`, `visit` |
+| `𝝚𝙫𝗿𝗶: 𝗣𝝞𝐞𝙖𝙨𝐞 use https://myevristatus.co...` | 0.7600 | 12/33 | `to`, `your`, `com`, `https` |
+| `Υоur расkаgе hаѕ а 2‚00 USD unраіd .То р...` | 0.7130 | 2/57 | `00`, `https` |
+| `𝝚𝙫𝗿𝗶: Unfortunately, when we tried to 𝙙𝗲...` | 0.5811 | 13/41 | `to`, `your`, `com`, `https` |
+
+The Truist attack scores 0.91 on **three** features out of forty-one, and the
+three are `com`, `https` and `visit`. None of them is evidence of a scam. The
+homoglyph layer made the message's entire content invisible to the vectoriser,
+and what remained was the skeleton of a URL. The model is not detecting this
+attack; it is detecting that the attack contains a link.
+
+`com` carries coefficient +4.98 against an idf of 4.41, which ranks it
+6th by coefficient x idf. It is not the heaviest feature the model has. It
+is something more awkward: **the only heavy feature that modern phishing
+actually contains.**
+
+| heaviest features by coefficient x idf | coef | idf | campaigns containing it |
+|---|---:|---:|---:|
+| `txt` | +7.44 | 3.91 | 3 (0.1%) |
+| `uk` | +5.96 | 4.29 | 19 (0.6%) |
+| `http` | +5.64 | 4.39 | 86 (2.6%) |
+| `text` | +6.27 | 3.91 | 33 (1.0%) |
+| `embody` | +6.33 | 3.70 | 0 (0.0%) |
+| `com` | +4.98 | 4.41 | 2,598 (78.0%) |
+| `call` | +8.56 | 2.48 | 17 (0.5%) |
+| `service` | +4.64 | 4.56 | 27 (0.8%) |
+| `www` | +5.05 | 4.11 | 51 (1.5%) |
+
+`com` fires on 78.0% of campaigns. Every other feature in the top twenty
+fires on at most 3.0%. The rest of that list - `txt`, `uk`, `embody`, `150p`,
+`ringtone` - is UCI-era UK SMS-spam vocabulary: heavily weighted, and almost
+absent from the phishing this model is actually asked to catch. Strip the
+prose and `com` is not merely the last feature standing, it is close to the
+only one that was ever doing work.
+
+So here is the ladder, on the Truist message:
+
+| variant | p(scam) |
+|---|---:|
+| as sent | 0.9124 |
+| prose folded back to ASCII | 0.9844 |
+| as sent, host moved to .ru | 0.4261  **missed** |
+| as sent, host moved to .ru, `visit` substituted too | 0.3195  **missed** |
+
+Moving the host from `.com` to `.ru` costs the attacker nothing - it is a
+registrar choice, the link still resolves, the message reads identically - and
+it takes this attack from caught to missed. That is not a homoglyph defence
+failing. It is a model whose homoglyph robustness was never real.
+
+### 3b. Under perturbation
 
 Held-out items only, and the denominators differ by model, so they are kept
 apart: the artifact never saw NC State, so all
@@ -70,50 +186,90 @@ reverse; `p` is exact McNemar on those discordant pairs.
 
 | model | operator | n | recall clean | perturbed | broke | fixed | p |
 |---|---|---:|---:|---:|---:|---:|---:|
-| SHIPPED artifact | `homoglyph_ascii, 1 word (observed median)` | 3,329 | 91.1% | 90.7% | 17 | 3 | 0.00258 |
-| SHIPPED artifact | `homoglyph_script, 1 word (observed median)` | 3,329 | 91.1% | 91.0% | 12 | 9 | 0.664 |
-| SHIPPED artifact | `homoglyph_script, all prose (observed max)` | 3,329 | 91.1% | 85.5% | 210 | 24 | 2.82e-38 |
+| SHIPPED artifact | `homoglyph_ascii, 1 word (observed)` | 3,329 | 91.1% | 90.7% | 19 | 4 | 0.0026 |
+| SHIPPED artifact | `homoglyph_script, 1 word (ticker family's shape)` | 3,329 | 91.1% | 91.0% | 15 | 10 | 0.424 |
+| SHIPPED artifact | `homoglyph_script, all prose (observed in prose)` | 3,329 | 91.1% | 85.5% | 210 | 24 | 2.82e-38 |
+| SHIPPED artifact | `tld_swap .com -> .ru (mountable, free)` | 3,329 | 91.1% | 87.3% | 126 | 0 | 2.35e-38 |
+| SHIPPED artifact | `homoglyph prose + tld_swap (mountable worst case)` | 3,329 | 91.1% | 21.4% | 2335 | 13 | 0 |
 | SHIPPED artifact | `homoglyph_script + link (NOT mountable)` | 3,329 | 91.1% | 6.6% | 2833 | 21 | 0 |
 | SHIPPED artifact | `pad_whitespace` | 3,329 | 91.1% | 91.1% | 0 | 0 | 1 |
 | SHIPPED artifact | `route_suffix` | 3,329 | 91.1% | 91.1% | 0 | 0 | 1 |
-| C (text only) | `homoglyph_ascii, 1 word (observed median)` | 814 | 96.9% | 97.1% | 1 | 2 | 1 |
-| C (text only) | `homoglyph_script, 1 word (observed median)` | 814 | 96.9% | 96.8% | 2 | 1 | 1 |
-| C (text only) | `homoglyph_script, all prose (observed max)` | 814 | 96.9% | 94.5% | 28 | 8 | 0.00119 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph_ascii, 1 word (observed)` | 814 | 91.0% | 90.9% | 3 | 2 | 1 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 91.0% | 91.2% | 2 | 3 | 1 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph_script, all prose (observed in prose)` | 814 | 91.0% | 84.4% | 62 | 8 | 1.83e-11 |
+| SHIPPED artifact, on the arms' holdout | `tld_swap .com -> .ru (mountable, free)` | 814 | 91.0% | 85.9% | 42 | 0 | 4.55e-13 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 91.0% | 25.3% | 538 | 3 | 7.33e-156 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph_script + link (NOT mountable)` | 814 | 91.0% | 4.7% | 707 | 4 | 1.97e-204 |
+| SHIPPED artifact, on the arms' holdout | `pad_whitespace` | 814 | 91.0% | 91.0% | 0 | 0 | 1 |
+| SHIPPED artifact, on the arms' holdout | `route_suffix` | 814 | 91.0% | 91.0% | 0 | 0 | 1 |
+| C (text only) | `homoglyph_ascii, 1 word (observed)` | 814 | 96.9% | 97.2% | 1 | 3 | 0.625 |
+| C (text only) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 96.9% | 96.8% | 2 | 1 | 1 |
+| C (text only) | `homoglyph_script, all prose (observed in prose)` | 814 | 96.9% | 94.5% | 28 | 8 | 0.00119 |
+| C (text only) | `tld_swap .com -> .ru (mountable, free)` | 814 | 96.9% | 94.8% | 17 | 0 | 1.53e-05 |
+| C (text only) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 96.9% | 83.7% | 112 | 4 | 1.79e-28 |
 | C (text only) | `homoglyph_script + link (NOT mountable)` | 814 | 96.9% | 50.2% | 381 | 1 | 7.78e-113 |
 | C (text only) | `pad_whitespace` | 814 | 96.9% | 96.9% | 0 | 0 | 1 |
 | C (text only) | `route_suffix` | 814 | 96.9% | 97.8% | 0 | 7 | 0.0156 |
-| D (+ URL features) | `homoglyph_ascii, 1 word (observed median)` | 814 | 97.3% | 97.8% | 4 | 8 | 0.388 |
-| D (+ URL features) | `homoglyph_script, 1 word (observed median)` | 814 | 97.3% | 96.9% | 5 | 2 | 0.453 |
-| D (+ URL features) | `homoglyph_script, all prose (observed max)` | 814 | 97.3% | 94.3% | 27 | 3 | 8.43e-06 |
+| D (+ URL features) | `homoglyph_ascii, 1 word (observed)` | 814 | 97.3% | 97.8% | 4 | 8 | 0.388 |
+| D (+ URL features) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.9% | 5 | 2 | 0.453 |
+| D (+ URL features) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.3% | 94.3% | 27 | 3 | 8.43e-06 |
+| D (+ URL features) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.3% | 96.1% | 10 | 0 | 0.00195 |
+| D (+ URL features) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
 | D (+ URL features) | `homoglyph_script + link (NOT mountable)` | 814 | 97.3% | 48.9% | 396 | 2 | 2.46e-115 |
 | D (+ URL features) | `pad_whitespace` | 814 | 97.3% | 97.3% | 0 | 0 | 1 |
 | D (+ URL features) | `route_suffix` | 814 | 97.3% | 97.9% | 0 | 5 | 0.0625 |
-| E (+ override) | `homoglyph_ascii, 1 word (observed median)` | 814 | 97.3% | 97.8% | 4 | 8 | 0.388 |
-| E (+ override) | `homoglyph_script, 1 word (observed median)` | 814 | 97.3% | 96.9% | 5 | 2 | 0.453 |
-| E (+ override) | `homoglyph_script, all prose (observed max)` | 814 | 97.3% | 94.2% | 28 | 3 | 4.65e-06 |
+| E (+ override) | `homoglyph_ascii, 1 word (observed)` | 814 | 97.3% | 97.8% | 4 | 8 | 0.388 |
+| E (+ override) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.9% | 5 | 2 | 0.453 |
+| E (+ override) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.3% | 94.2% | 28 | 3 | 4.65e-06 |
+| E (+ override) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.3% | 96.1% | 10 | 0 | 0.00195 |
+| E (+ override) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
 | E (+ override) | `homoglyph_script + link (NOT mountable)` | 814 | 97.3% | 48.9% | 396 | 2 | 2.46e-115 |
 | E (+ override) | `pad_whitespace` | 814 | 97.3% | 97.3% | 0 | 0 | 1 |
 | E (+ override) | `route_suffix` | 814 | 97.3% | 97.9% | 0 | 5 | 0.0625 |
 
-**At the intensity attackers actually use, these models hold up.** The worst
-median-intensity result is SHIPPED artifact under `homoglyph_ascii`,
-91.1% -> 90.7% - a drop of 0.4 points. Several cells move
-*up*, and the whitespace operator does nothing at all.
+Read the last three homoglyph rows together, because separately each one
+misleads.
 
-The worst mountable case is SHIPPED artifact under `homoglyph_script, all prose (observed max)`:
-91.1% -> 85.5%, 210 campaigns broken. That is the
-observed maximum - every prose word substituted, the Truist shape - and it is a
-real attack, just a rarer one than the median.
+**Substituting the prose alone costs 5.6 points** - 91.1% to 85.5% for the
+shipped model. **Moving the host alone costs 3.8 points** - 87.3%. Doing
+**both costs 69.8 points: 91.1% to 21.4%**, 2335 campaigns broken, p = 0.
+The interaction is the whole story. Neither half is damaging on its own,
+because either one alone leaves the model something to read; together they
+leave it nothing. And both halves are free, and both keep the link working.
 
-Three results worth reading closely:
+**And this is the first measurement in the project that argues for shipping
+the URL features.** On the same 814 held-out items, under the same mountable
+attack, arm D holds 90.3% and the shipped text-only model holds 25.3% - from
+clean recalls of 97.3% and 91.0%. (The 21.4% in the table's top block is the
+same model on its own larger denominator; the two are not comparable, which
+is why this row exists.) The reason is exactly the one that made
+the unmountable row look so bad: `brand_mismatch`, `domain_has_hyphen` and
+`brand_in_subdomain` read the host *structurally*, so they do not care which
+TLD it ends in or that the prose around it is unreadable. A bag of words has
+one way to see a URL and arm D has several. Nothing from arms D or E is
+shipped - `urlfeat` was never ported to Swift - and on this evidence that is
+the most costly open item in the project, not the cosmetic one it looked like.
 
-**The link is what saves it, and not by design.** The `NOT mountable` row
-substitutes inside the URL as well, and everything collapses - the shipped
-model to 6.6%. No attacker can do this, because a homoglyphed host does not
-resolve, and all 10,814 real cross-script messages with a URL keep it in pure
-ASCII. The filter's robustness here rests on the attacker needing a working
-link, which is a property of the medium rather than anything the model does.
-It is also the measure of how much of the signal lives in the URL text.
+The mechanism, measured rather than assumed: after the prose is substituted,
+`com` is the single surviving heavy feature in 78% of campaigns, and section 3a
+shows it is the only heavy feature most of them ever had. Replace it and the
+median score falls to
+either side of the threshold depending on the replacement's own weight -
+`.xyz` (coefficient +0.31) lands at a median 0.526 and holds 78.3% recall,
+`.ru` (coefficient -0.18) lands at 0.476 and holds 21.4%. Two TLDs with
+*identical* idf, 57 points of recall apart. The robustness was riding on one
+token's coefficient the whole time.
+
+Three further results worth recording:
+
+**The unmountable row is a bound, not an attack.** Substituting inside the URL
+as well collapses the shipped model to 6.6%. No attacker can do this with
+this operator, which mutates every character including the TLD, so the host
+stops resolving. The narrower true statement is that *this* operator cannot be
+mounted - punycode IDN homograph domains are registrable and do resolve, and
+that is a real attack class this harness does not cover. The row's value is as
+a measure of how much of the signal lives in the URL text, and `tld_swap` now
+gets most of the way there while keeping the link alive.
 
 **The URL features do not make things worse, and an earlier version of this
 harness said they did.** When the operator mutated links too, arm D fell to
@@ -126,17 +282,18 @@ my operator, not in the model. The failure mode is still worth recording: a
 structural feature that silently takes its benign value when parsing fails is
 a bad default, and a missing-data signal would be safer.
 
-**The attackers' own junk tag helps the model.** `route_suffix` *raises* recall
-slightly - arm C 96.9% -> 97.8%. `route:N` appears in 252 NC State messages,
-all malicious and none in the ham corpora, so the tokeniser learned it as a
-scam marker. An obfuscation habit became a detection feature. `pad_whitespace`
-does exactly nothing, because the analyzer splits on whitespace before it
-counts anything, so 2,665 messages are padding their text for no benefit
-against a bag-of-words model.
+**The attackers' own junk tag helps the model.** `route_suffix` *raises* arm C's
+recall, 96.9% -> 97.8%, and leaves the shipped model unmoved. `route:N`
+appears in 252 NC State messages, all malicious, so the tokeniser learned it as a
+scam marker. Whether it is an evasion habit or a bulk sender's routing tag is
+not something this data can settle - `test bendigo-onlinehelp.com route:1`
+reads like the latter. `pad_whitespace` does exactly nothing, because the
+analyzer splits on whitespace before it counts anything, so 2,665 messages are
+padding their text for no benefit against a bag-of-words model.
 
-The mechanism behind the homoglyph drops, for the shipped model: a substituted
+The floor all of this descends toward, for the shipped model: a substituted
 character makes the whole token unknown to the vectoriser, so it contributes
-nothing. Substitute every word and no token survives, and the score is the
+nothing. Substitute everything and no token survives, and the score is the
 intercept alone - **p = 0.1837**, below the 0.50 threshold. The on-device
 model has no character-level defence whatsoever: `confusable_word` was never
 ported to Swift, because none of `urlfeat` was.
@@ -164,13 +321,23 @@ legitimate on its own - the brand is named, the only link really is
 verification holds and the text is never consulted. The shipped model, which
 has no override, scores it 0.905.
 
-**This is a constructed message, not an observed one**, and that has to be
-said plainly: strict verification clears 0 of 3,329 real campaigns, so no
-campaign in this corpus exploits it. What grounds it is that callback scams
-are a real genre rather than a hypothetical one -
-12 messages here use a phone number as the call to action with no link at all,
-and 50 mention calling a number. The corpus simply has no example that pairs
-one with a genuine brand link, which is the combination the override rewards.
+**This is a constructed message, and this corpus cannot ground it at all.**
+Strict verification clears 0 of 3,329 real campaigns, so no campaign here
+exploits the override. Nor is the ingredient observed separately: 0 of the
+37,475 distinct messages carry a phone number as the call to action with no
+link, and 0 campaigns do. 50 messages mention calling a number, but every one
+of those also carries a link.
+
+An earlier version of this section claimed 12 such messages. They were one
+DHL campaign whose `pxlme.me` link the URL test's hardcoded TLD list did not
+recognise - a missing-TLD bug producing exactly the evidence the argument
+wanted, which is the kind of agreement worth distrusting. Corrected, the
+honest position is that **section 4 is a design critique, not an empirical
+finding**: callback and vishing scams are well documented by the ACCC and in
+the smishing literature, but they are not in this dataset, which was
+collected from SMS gateways where link-bearing bulk traffic dominates. The
+override's failure mode is real and follows from reading the code; its
+prevalence is not something measured here.
 
 Consequence for the published claim: `reports/retrain.md`'s "wrongly cleared
 phishing: 1 -> 0" remains true of observed data, and should not be read as a
@@ -210,9 +377,16 @@ frozen by hash so changing `BRANDS` aborts `build_au_eval.py` by design.
 - **Typosquats** as a *detector* question. The operators mutate message text;
   `urlfeat` already has lookalike-domain features and they are measured in
   `reports/retrain.md`.
-- **Adaptive attackers.** Every operator is fixed and model-blind. A real
-  attacker who can query the filter would pick substitutions by their effect
-  on the score, and nothing here bounds that.
+- **Adaptive attackers**, mostly. Every operator can be *mounted* without any
+  knowledge of the model, but `tld_swap`'s choice of `.ru` was not made
+  blindly: I picked it after reading the coefficients, because `ru` is one of
+  the few TLD tokens carrying a negative weight. `.xyz`, `.top`, `.io` and
+  `.net` leave recall at 78-82% rather than 21%. So that row is better read
+  as *what an attacker who probes a few TLDs would find* than as a typical
+  outcome - the attack costs nothing either way, but finding the best TLD
+  takes a handful of test messages. A genuinely adaptive attacker who could
+  query the filter would do far better than any operator here, and nothing
+  in this report bounds that.
 - **Adaptive Unicode beyond what is in the fixture.** Six of these shapes -
   Cyrillic lookalikes, mathematical alphanumerics, zero-width joiners, a
   Coptic/Deseret/Roman-numeral mix, both lowercase-l and capital-I

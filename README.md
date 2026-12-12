@@ -290,6 +290,7 @@ src/smishguard/
   sender.py    sender-format classification + the ACMA-register rule
   shipped.py   scores through artifacts/model.json, the on-device weights
   adversarial.py  perturbation operators, each one observed in the corpus
+  homoglyph.py the three lookalike populations, and the fold that undoes them
 tests/
   test_shipped.py          pins shipped.py to values from the Swift suite
 ios/
@@ -346,8 +347,13 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       `reports/retrain.md`
 - [x] Modern *malicious* corpus sourced and audited — NC State's SMS gateway
       phishing release (IEEE S&P 2024, **MIT licensed**): 3,329 distinct
-      English campaigns from 2022–23, zero overlap with UCI or Mendeley.
-      See `reports/ncsu_audit.md`
+      campaigns from 2022–23, zero overlap with UCI or Mendeley. The audit's
+      own finding is that the "34% Russian" third of that corpus is not
+      Russian — **0.4%** is. 99.5% of it is one crypto operation that
+      disguises the four letters of `USDT` with lookalike characters
+      (`ÙŠÐТ`) and leaves the rest in ASCII leetspeak, and 8 messages are
+      the real article: English prose rewritten in lookalikes. All of it is
+      thrown away by the English filter. See `reports/ncsu_audit.md`
 - [x] Three-way retrain: corpus + real benign + modern malicious. Best of
       the three arms by a distance — recall on real modern phishing **97.0%**,
       false positives on real benign SMS **1.8%**, corpus F1 held at 0.953.
@@ -412,21 +418,41 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
 - [ ] Australian benign data in *training*. 58 hand-checked messages is
       enough to measure the failure, not to fix it
 - [x] **Adversarial harness** (`reports/adversarial.md`,
-      `src/smishguard/adversarial.py`). Every operator is a mutation *observed
-      in the corpus, at the intensity observed there* — the median real
-      homoglyph message substitutes one word, so a mutate-everything operator
-      would measure an attack nobody mounts. At median intensity the models
-      hold: worst case 91.1% → **90.7%**. At the observed maximum (the Truist
-      shape, every prose word) the shipped model drops to **85.5%**. Three
-      findings matter more than those numbers. (1) `confusable_word` catches
-      100% of the 84 ASCII capital-I messages and **0% of the 10,819
-      cross-script ones** — a class 129× larger that the English filter also
-      discards entirely, so the model has never seen the commonest evasion in
-      its own corpus. (2) `StructuralOverride` (arm E, unshipped) can be made
+      `src/smishguard/adversarial.py`, `src/smishguard/homoglyph.py`). Every
+      operator is a mutation *observed in the corpus, at the intensity
+      observed there* — counted per campaign, because one bulk operation
+      repeating a shape 12,740 times would otherwise set the intensity for
+      everybody. It did, in the first version: see the correction in section 1.
+      The headline is a single number. Two moves an attacker gets for free —
+      rewrite the prose in Cyrillic lookalikes, and register the same link
+      under `.ru` instead of `.com` — take the shipped model from **91.1% to
+      21.4%**. Neither move alone does much (85.5%, 87.3%); both keep the link
+      working; neither needs any knowledge of the model. The reason is that
+      **`com` is the only heavily-weighted feature modern phishing actually
+      contains**: it fires on 78.0% of NC State campaigns, and every other
+      feature in the model's top twenty by coefficient×idf fires on at most
+      3.0% — they are UCI-era UK spam words like `txt`, `150p` and `ringtone`.
+      Strip the prose and `com` is close to the only feature that was ever
+      doing work. Four further findings. (1) **Arm D holds 90.3% under that
+      same attack**, because `brand_mismatch` and friends read the host
+      structurally and do not care about the TLD or the surrounding prose —
+      the first hard argument for porting `urlfeat` to Swift, which makes it
+      the most costly open item here rather than a cosmetic one.
+      (2) `confusable_word` catches 100% of the 37 ASCII capital-I campaigns
+      (circularly — the selector is a subset of the detector) and **0% of the
+      13 `BENDlGO` campaigns**, which are the Australian ones, and 0% of any
+      cross-script shape. The English filter then discards 12,748 English
+      phishing messages as "foreign language", including all 8 examples the
+      corpus has of prose written in lookalikes — so the model has never seen
+      one. (3) `StructuralOverride` (arm E, unshipped) can be made
       to **clear** a scam: name a brand, link only to its genuine domain, put
       the payload in a phone number. Arm D scores it 0.834, arm E **0.000** —
-      the override creates the miss. (3) Attackers' `route:N` junk tag
-      *raises* recall, because it only ever appears in phishing, and
+      the override creates the miss. That one is a design critique rather than
+      a measurement, and the report says so: the corpus contains **0**
+      callback-only messages, so nothing here establishes how common the shape
+      is. An earlier draft claimed 12, which turned out to be one DHL campaign
+      whose link a hardcoded TLD list had missed. (4) Attackers' `route:N` junk tag
+      *raises* arm C's recall, because it only ever appears in phishing, and
       whitespace padding does nothing at all. Six Unicode shapes added to the
       Swift parity fixture; `Analyzer.swift` matches sklearn on all of them
 - [ ] Paraphrase robustness, which this harness leaves out: the only
@@ -492,7 +518,10 @@ and read the reports before you need to answer:
    subdomain prefix. Our `URL_RE` stopped at the first recognised bare TLD,
    so the host read as `anz.com.au` and verification passed. The fix re-reads
    the host from source and trims trailing labels until the public suffix
-   list recognises one. Wrongly cleared phishing: 1 → 0.
+   list recognises one. Wrongly cleared phishing: 1 → 0 *on this corpus* —
+   which is a bug count, not a safety guarantee. `reports/adversarial.md`
+   section 4 builds a message that strict verification still clears, by
+   putting the call-to-action in a phone number no feature reads.
 10. **Why did widening the brand allowlist achieve nothing?** Because the
     limit was never allowlist size. The legitimate messages still flagged
     send their links via marketing shorteners, a real-estate application
@@ -545,24 +574,32 @@ and read the reports before you need to answer:
     decided by the same brand list that drives the URL features, so it
     measures brand impersonation and says nothing about "Hi Mum" scams or
     generic toll texts.
-14. **How robust is it to someone trying to evade it?** Measured, and only
-    with mutations real attackers were seen using, at the intensity they used
-    them — the median homoglyph message in the corpus substitutes exactly one
-    word, so an operator that mutated every word would be theatre. At that
-    intensity the models barely move (91.1% → 90.7% worst case); at the
-    observed maximum the shipped model drops to 85.5%. The mechanism is that a
-    substituted character makes the whole token unknown to the vectoriser, and
-    an all-unknown message scores the intercept alone, p = 0.1837. Three things
-    I didn't expect. The homoglyph feature catches 100% of one shape and 0% of
-    a class 129× bigger, which the preprocessing *also* throws away — so the
-    model has never seen the commonest evasion in its own data. The
-    structural-override design can be turned into a bypass: brand named,
-    genuine brand link, payload in a phone number, and arm E forces p to 0.000
-    where arm D says 0.834. And the attackers' own `route:N` obfuscation tag
-    *helps* detection, because it appears only in phishing. I also caught
-    myself overstating fragility — my first operator homoglyphed the URL too,
-    which no attacker can do since the link must resolve, and that alone
-    accounted for arm D "collapsing" to 74.8%.
+14. **How robust is it to someone trying to evade it?** Not very, and the
+    harness that says so had to be rebuilt once because its first answer was
+    an artefact. Two moves an attacker gets for free — rewrite the prose in
+    Cyrillic lookalikes, and register the link under `.ru` rather than `.com`
+    — take the shipped model from 91.1% to **21.4%**. Separately they look
+    survivable (85.5% and 87.3%); the interaction is the attack. Both keep the
+    link resolving, and neither requires knowing anything about the model.
+    The mechanism is that `com` fires on 78.0% of modern phishing campaigns
+    while every other feature in the model's top twenty by coefficient×idf
+    fires on at most 3.0% — those are UCI-era UK spam words (`txt`, `150p`,
+    `ringtone`) that modern phishing simply does not contain. So one token was
+    carrying the detection, and homoglyphing the prose leaves it alone on the
+    stand. The failure floor is p = 0.1837, the intercept, when no token is
+    known at all. **Arm D holds 90.3% under the same attack**, because the
+    structural URL features read the host rather than the words around it —
+    which turns "port `urlfeat` to Swift" from a tidy-up into the most
+    valuable open item in the project. The two mistakes I made getting here
+    are worth more than the number. First, I counted per message: a single
+    crypto operation that disguises the four letters of `USDT` accounts for
+    99.5% of the corpus's Cyrillic, so "the median attack substitutes one
+    word" was that one operation's habit, and the genuine article — prose
+    rewritten in lookalikes — is 8 messages in 5 campaigns that substitute a
+    median 50% of their words. Second, my first operator homoglyphed the URL
+    too, which no attacker can do since the link must resolve, and that alone
+    accounted for arm D "collapsing" to 74.8%. Both errors flattered the
+    model in one direction and panicked me in the other.
 15. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.

@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from smishguard.data import dedup, load_all, normalise  # noqa: E402
+from smishguard import homoglyph  # noqa: E402
 from smishguard.near_dup import semantic_groups  # noqa: E402
 
 SRC = ROOT / "data" / "raw" / "ncsu" / "phishing_messages.csv"
@@ -35,7 +36,6 @@ COLS = ["idx", "objectID", "destination", "message", "sender", "time", "error_in
 EN = re.compile(r"\b(?:the|your|you|account|to|is|and|for|has|please|click|we|a)\b", re.I)
 CJK = r"[一-鿿぀-ヿ가-힯]"
 CYR = r"[Ѐ-ӿ]"
-
 
 def main() -> int:
     if not SRC.exists():
@@ -54,6 +54,7 @@ def main() -> int:
     msgs = msgs[msgs.str.strip().str.len() > 0]
     cjk = msgs.str.contains(CJK)
     cyr = msgs.str.contains(CYR)
+    cyr_msgs = msgs[cyr]
     eng = msgs[msgs.str.contains(EN) & ~cjk & ~cyr].reset_index(drop=True)
 
     groups = semantic_groups(eng.tolist())
@@ -105,7 +106,44 @@ def main() -> int:
     w(f"| Cyrillic | {int(cyr.sum()):,} | {cyr.mean():.1%} |")
     w(f"| CJK | {int(cjk.sum()):,} | {cjk.mean():.1%} |")
     w("")
-    w("A third of the corpus is Russian. Only the English subset is usable here.\n")
+    # "A third of the corpus is Russian" is what the Cyrillic row looks like and
+    # it is wrong by two orders of magnitude. `smishguard.homoglyph.classify`
+    # splits it into the three unrelated populations it actually holds; the
+    # adversarial harness uses the same function, so the two cannot drift.
+    bk = {b: [t for t in cyr_msgs if homoglyph.classify(t) == b]
+          for b in ("ticker", "russian", "prose")}
+    nclust = {b: len(set(semantic_groups(v))) if v else 0 for b, v in bk.items()}
+    w("The Cyrillic row is **not** a Russian-language subset. It is three unrelated")
+    w("things, and only the smallest of them is Russian:\n")
+    w("| population | messages | share | campaigns |")
+    w("|---|---:|---:|---:|")
+    for b, label in [
+        ("ticker", "Disguised currency ticker `USDT` - one crypto operation"),
+        ("prose", "Running prose rewritten in lookalikes - Truist, Evri, UPS"),
+        ("russian", "Genuine Russian - a betting app and a parcel receipt"),
+    ]:
+        w(f"| {label} | {len(bk[b]):,} | {len(bk[b])/len(cyr_msgs):.1%} | {nclust[b]:,} |")
+    w("")
+    w(f"**{len(bk['ticker'])/len(cyr_msgs):.1%} of the Cyrillic third is a single operation disguising four")
+    w("letters.** `\u00d9`(U+00D9) `\u0160`(U+0160) `\u00d0`(U+00D0) `\u0422`(U+0422) spell USDT; the operation")
+    w("emits them spaced (`\u00d9 \u0160 \u00d0 \u0422`), dotted with the S restored to ASCII")
+    w("(`\u00d9.S.\u00d0.\u0422`), and HTML-escaped (`&Ugrave;\u0160&ETH;\u0422`), alongside leetspeak in the")
+    w(f"rest of the message - `L0gin`, `Ba1ance`, `P***word`. {int(100*sum(1 for t in bk['ticker'] if 'Rom88' in t)/max(1,len(bk['ticker'])))}% of those")
+    w("messages carry the same planted credentials, `Rom88` / `R66888`, which is how")
+    w("you can tell the campaign count is near-duplicate clustering of one operation")
+    w("rather than breadth.\n")
+    w(f"Only **{len(bk['russian'])} messages ({len(bk['russian'])/len(cyr_msgs):.1%})** are actually Russian. The discriminator needs no")
+    w("confusables table: real Russian requires the Cyrillic letters that have no")
+    w("Latin lookalike, and an obfuscator has no use for them, so counting those")
+    w("letters separates `\u043b\u0443\u0447\u0448\u0435\u0435` from `\u0422\u0433uist`.\n")
+    w("So the English filter is not excluding foreign-language content. It excludes")
+    w(f"**{len(bk['ticker']) + len(bk['prose']):,} English phishing messages**, and that is a selection effect rather")
+    w("than a language boundary. For the ticker family the cost is small - its shape")
+    w(f"is one token in an otherwise ASCII message. For prose it is total: all {len(bk['prose'])}")
+    w(f"messages, {nclust['prose']} campaigns, are the only examples this corpus has of running")
+    w("text written in lookalikes, and every one is thrown away before training.")
+    w("`reports/adversarial.md` sections 2 and 3 measure what that costs.\n")
+
     w("## Why the variants exist: evasion, not augmentation\n")
     w("Mendeley's near-duplicates came from thesaurus substitution by whoever")
     w("built the dataset. These come from the attackers, and they are different in")
@@ -132,7 +170,9 @@ def main() -> int:
         w("Zero. This is genuinely new material, not a repackaging of UCI — unlike")
         w("Mendeley, which was 46.4% UCI verbatim.\n")
     w("## Verdict\n")
-    w(f"Usable, with care. **{len(sizes):,} distinct English campaigns** from 2022–2023,")
+    w(f"Usable, with care. **{len(sizes):,} distinct campaigns** from 2022–2023,")
+    w("drawn from the un-obfuscated English messages — the Language section above")
+    w("explains why that is a narrower population than \"English\",")
     w("real, attacker-authored, properly licensed, and disjoint from what is")
     w("already here. It is the modern malicious class the project has been")
     w("missing. Group on campaigns before any split, exactly as with the")

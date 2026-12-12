@@ -45,7 +45,36 @@ inflation: the largest single campaign has **2,021 variants**, and only
 | Cyrillic | 12,801 | 34.2% |
 | CJK | 54 | 0.1% |
 
-A third of the corpus is Russian. Only the English subset is usable here.
+The Cyrillic row is **not** a Russian-language subset. It is three unrelated
+things, and only the smallest of them is Russian:
+
+| population | messages | share | campaigns |
+|---|---:|---:|---:|
+| Disguised currency ticker `USDT` - one crypto operation | 12,740 | 99.5% | 287 |
+| Running prose rewritten in lookalikes - Truist, Evri, UPS | 8 | 0.1% | 5 |
+| Genuine Russian - a betting app and a parcel receipt | 53 | 0.4% | 20 |
+
+**99.5% of the Cyrillic third is a single operation disguising four
+letters.** `Ù`(U+00D9) `Š`(U+0160) `Ð`(U+00D0) `Т`(U+0422) spell USDT; the operation
+emits them spaced (`Ù Š Ð Т`), dotted with the S restored to ASCII
+(`Ù.S.Ð.Т`), and HTML-escaped (`&Ugrave;Š&ETH;Т`), alongside leetspeak in the
+rest of the message - `L0gin`, `Ba1ance`, `P***word`. 79% of those
+messages carry the same planted credentials, `Rom88` / `R66888`, which is how
+you can tell the campaign count is near-duplicate clustering of one operation
+rather than breadth.
+
+Only **53 messages (0.4%)** are actually Russian. The discriminator needs no
+confusables table: real Russian requires the Cyrillic letters that have no
+Latin lookalike, and an obfuscator has no use for them, so counting those
+letters separates `лучшее` from `Тгuist`.
+
+So the English filter is not excluding foreign-language content. It excludes
+**12,748 English phishing messages**, and that is a selection effect rather
+than a language boundary. For the ticker family the cost is small - its shape
+is one token in an otherwise ASCII message. For prose it is total: all 8
+messages, 5 campaigns, are the only examples this corpus has of running
+text written in lookalikes, and every one is thrown away before training.
+`reports/adversarial.md` sections 2 and 3 measure what that costs.
 
 ## Why the variants exist: evasion, not augmentation
 
@@ -77,7 +106,9 @@ Mendeley, which was 46.4% UCI verbatim.
 
 ## Verdict
 
-Usable, with care. **3,329 distinct English campaigns** from 2022–2023,
+Usable, with care. **3,329 distinct campaigns** from 2022–2023,
+drawn from the un-obfuscated English messages — the Language section above
+explains why that is a narrower population than "English",
 real, attacker-authored, properly licensed, and disjoint from what is
 already here. It is the modern malicious class the project has been
 missing. Group on campaigns before any split, exactly as with the
