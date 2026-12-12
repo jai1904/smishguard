@@ -300,7 +300,7 @@ scripts/
   analyse_misses.py    -> reports/transfer_misses.md
   extract_personal_sms.py  private phone corpus -> data/raw/ (gitignored)
   audit_personal_fp.py -> reports/personal_fp_audit.md
-  retrain_with_real_ham.py -> reports/retrain.md
+  retrain_experiments.py -> reports/retrain.md
   audit_ncsu.py        -> reports/ncsu_audit.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
 ```
@@ -339,9 +339,15 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       phishing release (IEEE S&P 2024, **MIT licensed**): 3,329 distinct
       English campaigns from 2022–23, zero overlap with UCI or Mendeley.
       See `reports/ncsu_audit.md`
-- [ ] Retrain on the three-way set: corpus + real benign + modern malicious.
-      This is the first configuration with a labelled example of the
-      distinction the model actually needs to learn
+- [x] Three-way retrain: corpus + real benign + modern malicious. Best of
+      the three arms by a distance — recall on real modern phishing **97.4%**,
+      false positives on real benign SMS **1.9%**, corpus F1 held at 0.952.
+      Still not shippable: **51.7%** of the hand-verified Australian messages
+      are junked. See `reports/retrain.md`
+- [ ] Sender and URL features. The residual error is concentrated in courier
+      and account notices, where genuine and impersonated text share almost
+      every word — the signal is the sender and the domain, which a bag of
+      words cannot see
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
 - [ ] Transformer fine-tune, compared on F1 / latency / size
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
@@ -378,11 +384,18 @@ and read the reports before you need to answer:
    49 of 58 hand-checked Australian bank, government and delivery texts. Corpus
    ham is person-to-person chat, so the model learned "not chat" = "fraud".
 6. **So fix it by training on the real benign messages?** Tried it, and it
-   fails in the opposite direction. False positives drop from 65% to 0.7%,
-   corpus F1 barely moves (0.956 → 0.939) — and the model then misses all six
-   modern Australian scam probes, scoring every one below 0.36. It learned
-   that bulk SMS is legitimate, not how to tell legitimate bulk from
-   fraudulent bulk. That distinction has no example anywhere in the data.
-7. **Why quote 0.829 and not 0.956?** They answer different questions:
+   fails in the opposite direction. False positives drop from 65% to 0.7% —
+   and the model then misses all six modern Australian scam probes and catches
+   only 6.3% of real modern phishing. It learned that bulk SMS is legitimate,
+   not how to tell legitimate bulk from fraudulent bulk.
+7. **What finally worked, and why is it still not enough?** Adding a real
+   modern malicious corpus (MIT-licensed, IEEE S&P 2024) alongside the real
+   benign one: recall on modern phishing 6.3% → **97.4%**, false positives
+   1.9%, corpus F1 restored to 0.952. But it still junks **51.7%** of the
+   hand-verified Australian messages, and the errors are all courier and
+   account notices — the flows the phishing impersonates. A real delivery
+   notice and a fake one share almost every word. The remaining signal is
+   the sender and the domain, not the text.
+8. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.
