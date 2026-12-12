@@ -297,6 +297,7 @@ scripts/
   analyse_misses.py    -> reports/transfer_misses.md
   extract_personal_sms.py  private phone corpus -> data/raw/ (gitignored)
   audit_personal_fp.py -> reports/personal_fp_audit.md
+  retrain_with_real_ham.py -> reports/retrain.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
 ```
 
@@ -324,11 +325,15 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
 - [x] TF-IDF + LR baseline with deletion ablations and honest transfer estimate
 - [x] Core ML conversion, numerical parity, latency on dev Mac
 - [x] Modern benign evaluation set — 6,266 real business SMS from a live
-      phone, redacted, gitignored, used as held-out test only
-- [ ] Modern *malicious* evaluation set — still missing; the phone yielded
-      only one scam message
-- [ ] Retrain with benign transactional SMS in the training data, which is
-      what the false-positive audit says the model actually needs
+      phone, redacted, gitignored. Mostly held out; a train/test split on
+      paraphrase families was added for the retraining experiment below
+- [x] Retrain with benign transactional SMS in the training data — **done,
+      and it does not work.** False positives collapse (65% → 0.7%) but the
+      model then misses *all six* modern Australian scam probes. See
+      `reports/retrain.md`
+- [ ] Modern *malicious* evaluation set — **now the blocking item.** The
+      phone yielded one scam message, and the retraining result shows no
+      amount of benign data substitutes for labelled modern smishing
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
 - [ ] Transformer fine-tune, compared on F1 / latency / size
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
@@ -364,6 +369,12 @@ and read the reports before you need to answer:
    On 6,266 real messages from a live phone the same model flags 78%, including
    49 of 58 hand-checked Australian bank, government and delivery texts. Corpus
    ham is person-to-person chat, so the model learned "not chat" = "fraud".
-6. **Why quote 0.829 and not 0.956?** They answer different questions:
+6. **So fix it by training on the real benign messages?** Tried it, and it
+   fails in the opposite direction. False positives drop from 65% to 0.7%,
+   corpus F1 barely moves (0.956 → 0.939) — and the model then misses all six
+   modern Australian scam probes, scoring every one below 0.36. It learned
+   that bulk SMS is legitimate, not how to tell legitimate bulk from
+   fraudulent bulk. That distinction has no example anywhere in the data.
+7. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.
