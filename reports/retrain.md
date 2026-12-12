@@ -21,8 +21,8 @@ families and attacker campaign-mutations cannot straddle it.
 | A. corpus only (shipped) | 7,269 | 0.956 | 64.7% | 81.0% | 88.3% | 9/10 |
 | B. + real benign SMS | 11,465 | 0.939 | 0.7% | 6.9% | 6.3% | 4/10 |
 | C. + benign + modern malicious | 14,128 | 0.952 | 1.9% | 51.7% | 97.4% | 9/10 |
-| D. C + structural URL features | 14,128 | 0.943 | 2.0% | 36.2% | 97.6% | 9/10 |
-| E. D + verified-brand override | 14,128 | 0.943 | 2.0% | 24.1% | 97.6% | 9/10 |
+| D. C + structural URL features | 14,128 | 0.943 | 2.0% | 36.2% | 97.7% | 9/10 |
+| E. D + verified-brand override | 14,128 | 0.943 | 2.0% | 24.1% | 97.7% | 9/10 |
 
 `FP` columns are the share wrongly flagged, lower is better. `recall
 modern` is the share of held-out real phishing campaigns caught, higher
@@ -34,14 +34,14 @@ is better.
 |---|---|---:|---:|---:|---:|---:|
 | toll scam | scam | 0.577 | **0.172** | 0.644 | 0.998 | 0.998 |
 | parcel scam | scam | 0.720 | **0.293** | 0.957 | 1.000 | 1.000 |
-| ATO scam | scam | 0.636 | **0.224** | **0.479** | **0.262** | **0.262** |
+| ATO scam | scam | 0.636 | **0.224** | **0.479** | **0.267** | **0.267** |
 | bank scam | scam | 0.688 | **0.360** | 0.962 | 1.000 | 1.000 |
-| MFA fatigue | scam | 0.589 | **0.167** | 0.793 | 0.643 | 0.643 |
-| myGov scam | scam | **0.458** | **0.113** | 0.917 | 1.000 | 1.000 |
-| benign OTP | ham | 0.369 | 0.022 | 0.043 | 0.031 | 0.031 |
-| benign parcel | ham | 0.433 | 0.034 | 0.388 | 0.110 | 0.000 |
-| benign booking | ham | 0.405 | 0.092 | 0.421 | 0.448 | 0.448 |
-| benign personal | ham | 0.104 | 0.038 | 0.081 | 0.058 | 0.058 |
+| MFA fatigue | scam | 0.589 | **0.167** | 0.793 | 0.645 | 0.645 |
+| myGov scam | scam | **0.458** | **0.113** | 0.917 | 0.998 | 0.998 |
+| benign OTP | ham | 0.369 | 0.022 | 0.043 | 0.030 | 0.030 |
+| benign parcel | ham | 0.433 | 0.034 | 0.388 | 0.119 | 0.000 |
+| benign booking | ham | 0.405 | 0.092 | 0.421 | 0.461 | 0.461 |
+| benign personal | ham | 0.104 | 0.038 | 0.081 | 0.057 | 0.057 |
 
 Bold marks a wrong answer.
 
@@ -92,7 +92,7 @@ present). Everything is computable offline from the public suffix list,
 because the extension never touches the network.
 
 It helps, and not enough: false positives on the Australian set fall
-**51.7% -> 36.2%** with recall holding at 97.6%.
+**51.7% -> 36.2%** with recall holding at 97.7%.
 
 Breaking down the messages it still gets wrong says why:
 
@@ -134,7 +134,7 @@ Measured before wiring it in:
 - wrongly clears **0 of 666** held-out phishing campaigns
 
 Result: Australian false positives **36.2% -> 24.1%**, recall
-unchanged at 97.6%, corpus F1 0.943.
+unchanged at 97.7%, corpus F1 0.943.
 
 What remains is 14 messages, and the composition has changed
 completely:
@@ -150,7 +150,38 @@ whether the architecture change did what it claimed. The remainder is
 no longer a modelling failure: it is messages with no link to reason
 about, and brands missing from a hand-written allowlist.
 
-## A parsing bug worth recording
+### Why widening the allowlist did not help
+
+The allowlist was expanded from 28 to **66 brands / 82 domains**, enumerated by sector for the Australian
+market - banks, telcos, government, couriers, health insurers, utilities,
+retail - deliberately *not* by reading which test messages failed, which
+would have been fitting to the held-out set.
+
+It changed the Australian figure by nothing. Of the 14 messages still
+flagged:
+
+| | n |
+|---|---:|
+| no URL at all | 6 |
+| URL on third-party infrastructure | 8 |
+| URL on an allowlisted brand domain | 0 |
+
+The middle row is the real limit, and only one of those is a missing
+brand. The rest are legitimate Australian senders whose links point at a
+marketing shortener, a real-estate application portal, or a recruiting
+SaaS tenant - never at their own domain. Brand-domain verification is
+structurally unable to help there, because the brand's domain never
+appears. A shortener used by a supplement retailer and a shortener used
+by a phishing campaign are the same object.
+
+So the ceiling on this approach is not allowlist size. It is that a
+large share of legitimate bulk SMS is sent on infrastructure
+indistinguishable from the attacker's. Raising it needs a signal the
+message body does not carry - the sender ID, which iOS does hand the
+extension, and which this project has not used because the corpora do
+not have it.
+
+## Two parsing bugs worth recording
 
 The first version of the override cleared a real phishing message:
 
@@ -158,7 +189,8 @@ The first version of the override cleared a real phishing message:
   ANZ: $65.37 sent to [name] - 03/08. If this was NOT done by you,
   visit: anz.com.au.secure93.ga/
 ```
-The registered domain is `secure93.ga`; the brand is a subdomain prefix.
+**1. Host truncation.** The registered domain is `secure93.ga`; the
+brand is a subdomain prefix.
 `URL_RE` stops at the first recognised bare TLD, so the host read as
 `anz.com.au` and verification passed. `urlfeat.hosts` now re-reads the
 host from the source text and trims trailing labels until the public
@@ -166,6 +198,15 @@ suffix list recognises one, which handles both this attack and a
 sentence running straight on from a link. Wrongly cleared phishing went
 from 1 to 0, and arm D improved on its own because the features were
 reading the wrong domain throughout.
+
+**2. Substring brand matching.** Brands were matched with `brand in
+text`. Harmless with the original 28 entries; the moment the allowlist
+gained ING, `ing` matched *including*, *inspecting*, *signing* and
+*Everything*, firing `brand_mismatch` on most English sentences and
+suppressing verification on legitimate messages. It also inflated the
+apparent detection signal: `brand_mismatch` looked like it fired on
+75.8% of real phishing, against 9.0% once matching was corrected to word
+boundaries. A short entry in an allowlist is a trap.
 
 ## Where this leaves it
 

@@ -22,32 +22,79 @@ from .data import URL_RE
 
 # Brand token -> registered domains ("domain.suffix") that legitimately carry it.
 BRANDS: dict[str, set[str]] = {
+    # Australian banks
     "commbank": {"commbank.com.au", "cba.com.au"},
+    "commonwealth bank": {"commbank.com.au", "cba.com.au"},
     "netbank": {"commbank.com.au"},
     "anz": {"anz.com", "anz.com.au"},
     "westpac": {"westpac.com.au"},
     "nab": {"nab.com.au"},
-    "suncorp": {"suncorp.com.au"},
+    "st george": {"stgeorge.com.au"},
+    "bankwest": {"bankwest.com.au"},
     "bendigo": {"bendigobank.com.au"},
-    "auspost": {"auspost.com.au"},
-    "australia post": {"auspost.com.au"},
+    "suncorp": {"suncorp.com.au"},
+    "macquarie": {"macquarie.com.au", "macquarie.com"},
+    "ubank": {"ubank.com.au"},
+    "ing": {"ing.com.au"},
+    # Australian government and services
     "mygov": {"my.gov.au", "servicesaustralia.gov.au", "humanservices.gov.au"},
     "ato": {"ato.gov.au"},
-    "medicare": {"servicesaustralia.gov.au", "medicare.gov"},
+    "medicare": {"servicesaustralia.gov.au"},
+    "centrelink": {"servicesaustralia.gov.au"},
+    "services australia": {"servicesaustralia.gov.au"},
+    "service nsw": {"service.nsw.gov.au", "nsw.gov.au"},
+    "vicroads": {"vicroads.vic.gov.au"},
+    "asic": {"asic.gov.au"},
+    # Tolls
     "linkt": {"linkt.com.au"},
     "e-toll": {"linkt.com.au"},
+    "transurban": {"transurban.com"},
+    "eastlink": {"eastlink.com.au"},
+    # Telcos
     "telstra": {"telstra.com", "telstra.com.au"},
     "optus": {"optus.com.au"},
     "vodafone": {"vodafone.com.au"},
-    "paypal": {"paypal.com", "paypal.com.au"},
-    "apple": {"apple.com", "icloud.com"},
-    "amazon": {"amazon.com", "amazon.com.au", "amzn.to"},
-    "netflix": {"netflix.com"},
-    "dhl": {"dhl.com", "dhl.de"},
+    "tpg": {"tpg.com.au"},
+    "belong": {"belong.com.au"},
+    # Couriers
+    "auspost": {"auspost.com.au"},
+    "australia post": {"auspost.com.au"},
+    "startrack": {"startrack.com.au"},
+    "couriersplease": {"couriersplease.com.au"},
+    "aramex": {"aramex.com.au", "aramex.com"},
+    "dhl": {"dhl.com", "dhl.de", "dhl.co.uk"},
     "fedex": {"fedex.com"},
     "usps": {"usps.com"},
     "ups": {"ups.com"},
+    "tnt": {"tnt.com"},
+    # Health insurers
+    "medibank": {"medibank.com.au"},
+    "bupa": {"bupa.com.au"},
+    "hcf": {"hcf.com.au"},
+    "nib": {"nib.com.au"},
+    # Utilities
+    "agl": {"agl.com.au"},
+    "origin energy": {"originenergy.com.au"},
+    "energyaustralia": {"energyaustralia.com.au"},
+    # Retail
+    "woolworths": {"woolworths.com.au"},
+    "coles": {"coles.com.au"},
+    "jb hi-fi": {"jbhifi.com.au"},
+    "bunnings": {"bunnings.com.au"},
+    "kmart": {"kmart.com.au"},
+    # Global consumer
+    "paypal": {"paypal.com", "paypal.com.au"},
+    "apple": {"apple.com", "icloud.com", "apple.co"},
+    "google": {"google.com", "google.com.au", "goo.gle"},
+    "microsoft": {"microsoft.com", "live.com"},
+    "amazon": {"amazon.com", "amazon.com.au", "amzn.to"},
+    "netflix": {"netflix.com"},
+    "spotify": {"spotify.com"},
+    "ebay": {"ebay.com", "ebay.com.au"},
+    "airbnb": {"airbnb.com", "airbnb.com.au"},
     "uber": {"uber.com", "ubereats.com", "t.uber.com"},
+    "doordash": {"doordash.com"},
+    "linkedin": {"linkedin.com", "lnkd.in"},
     "coinbase": {"coinbase.com"},
     "binance": {"binance.com"},
 }
@@ -57,6 +104,12 @@ SHORTENERS = {
     "cutt.ly", "rb.gy", "rebrand.ly", "shorturl.at", "t.ly", "tiny.cc",
     "bl.ink", "lnkd.in", "tx.vc", "u.to", "v.gd", "s.id", "qr.ae",
 }
+
+# Brand names must match as WORDS. Substring matching looks harmless until
+# the allowlist gains a short brand: "ing" then matches "including",
+# "inspecting", "signing" and "Everything", firing brand_mismatch on most
+# English sentences.
+BRAND_RE = {b: re.compile(rf"\b{re.escape(b)}\b", re.I) for b in BRANDS}
 
 IPV4 = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
@@ -163,10 +216,14 @@ def features(text: str) -> dict[str, float]:
                 "com", "com.au", "org", "net", "gov.au", "edu.au", "org.au", "au"}:
             f["nonstandard_tld"] = 1.0
 
-    sub_blob = " ".join(subs)
+    # Subdomain labels, for spotting a brand used as a prefix someone else owns.
+    sub_labels = {lab for sub in subs for lab in re.split(r"[.\-_]", sub) if lab}
     named_brands = []
     for brand, legit in BRANDS.items():
-        named = brand in low or brand.replace(" ", "") in sub_blob.replace("-", "")
+        token = brand.replace(" ", "")
+        in_subdomain = token in sub_labels or (
+            len(token) >= 5 and any(token in lab for lab in sub_labels))
+        named = bool(BRAND_RE[brand].search(low)) or in_subdomain
         if not named:
             continue
         named_brands.append(brand)
@@ -179,7 +236,7 @@ def features(text: str) -> dict[str, float]:
             f["brand_verified"] = 1.0
             continue
         f["brand_mismatch"] = 1.0
-        if brand.replace(" ", "") in sub_blob.replace("-", "").replace(".", ""):
+        if in_subdomain:
             f["brand_in_subdomain"] = 1.0
 
     # STRICT verification, for use as an override rather than a vote.

@@ -354,8 +354,16 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       recall** (97.6%), and the "brand verified yet still flagged" category
       went from 10 to **0**. The override is one-directional: it can only
       clear a message, never condemn one
-- [ ] Widen the brand allowlist. Of the 14 remaining failures, 8 name a
-      brand that simply is not in it; the other 6 contain no URL at all
+- [x] Widen the brand allowlist, 28 → **66 brands / 82 domains**, enumerated
+      by sector rather than by reading which test messages failed. **Changed
+      the Australian figure by nothing**, and that is the informative result:
+      of the 14 remaining failures, 6 carry no URL and 8 point at marketing
+      shorteners and SaaS tenants, never the sender's own domain. Only one is
+      a missing brand
+- [ ] Use the sender ID. It is the signal the body does not carry, iOS hands
+      it to the extension, and no corpus here has it — which is why it has
+      not been used. A per-sender allowlist is the only thing that separates
+      a retailer's shortener from an attacker's
 - [ ] Australian benign data in *training*. 58 hand-checked messages is
       enough to measure the failure, not to fix it
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
@@ -420,6 +428,21 @@ and read the reports before you need to answer:
    so the host read as `anz.com.au` and verification passed. The fix re-reads
    the host from source and trims trailing labels until the public suffix
    list recognises one. Wrongly cleared phishing: 1 → 0.
-10. **Why quote 0.829 and not 0.956?** They answer different questions:
+10. **Why did widening the brand allowlist achieve nothing?** Because the
+    limit was never allowlist size. The legitimate messages still flagged
+    send their links via marketing shorteners, a real-estate application
+    portal and a recruiting SaaS tenant — the brand's own domain never
+    appears, so brand-domain verification has nothing to verify. A shortener
+    used by a supplement retailer and one used by a phishing campaign are
+    the same object. (Also worth saying: the allowlist was enumerated by
+    sector, not by reading which test messages failed, so the result is a
+    real negative rather than a tuning artifact.)
+11. **Any bugs that only showed up at scale?** Two, both in URL parsing.
+    `URL_RE` truncated `anz.com.au.secure93.ga` to `anz.com.au`, which let a
+    real phishing message pass verification. And brand matching used
+    substrings, so adding ING made `ing` match *including*, *signing* and
+    *Everything* — inflating apparent detection on real phishing from a true
+    9.0% to a spurious 75.8%. A short entry in an allowlist is a trap.
+12. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.

@@ -41,7 +41,8 @@ from smishguard.data import dedup, has_url, load_all, normalise  # noqa: E402
 from smishguard.model import StructuralOverride, build, build_with_url_features  # noqa: E402
 from smishguard.near_dup import semantic_groups  # noqa: E402
 from smishguard.split import add_semantic_groups, grouped_split  # noqa: E402
-from smishguard.urlfeat import FEATURES as URL_FEATURES, features as url_features, hosts  # noqa: E402
+from smishguard.urlfeat import BRANDS, FEATURES as URL_FEATURES, features as url_features, hosts  # noqa: E402
+from smishguard.urlfeat import _extractor  # noqa: E402
 
 PRIVATE = ROOT / "data" / "raw" / "personal" / "business_sms.jsonl"
 NCSU = ROOT / "data" / "raw" / "ncsu" / "phishing_messages.csv"
@@ -291,13 +292,53 @@ def main() -> int:
     w("whether the architecture change did what it claimed. The remainder is")
     w("no longer a modelling failure: it is messages with no link to reason")
     w("about, and brands missing from a hand-written allowlist.\n")
-    w("## A parsing bug worth recording\n")
+    w("### Why widening the allowlist did not help\n")
+    all_domains = {d for v in BRANDS.values() for d in v}
+    ex = _extractor()
+
+    def owned(t):
+        for h in hosts(t):
+            r = ex(h)
+            if f"{r.domain}.{r.suffix}" in all_domains:
+                return True
+        return False
+
+    no_url = [t for t in bad_e if not hosts(t)]
+    third = [t for t in bad_e if hosts(t) and not owned(t)]
+    w(f"The allowlist was expanded from 28 to **{len(BRANDS)} brands / "
+      f"{len(all_domains)} domains**, enumerated by sector for the Australian")
+    w("market - banks, telcos, government, couriers, health insurers, utilities,")
+    w("retail - deliberately *not* by reading which test messages failed, which")
+    w("would have been fitting to the held-out set.\n")
+    w(f"It changed the Australian figure by nothing. Of the {len(bad_e)} messages still")
+    w("flagged:\n")
+    w("| | n |")
+    w("|---|---:|")
+    w(f"| no URL at all | {len(no_url)} |")
+    w(f"| URL on third-party infrastructure | {len(third)} |")
+    w(f"| URL on an allowlisted brand domain | {len(bad_e)-len(no_url)-len(third)} |")
+    w("")
+    w("The middle row is the real limit, and only one of those is a missing")
+    w("brand. The rest are legitimate Australian senders whose links point at a")
+    w("marketing shortener, a real-estate application portal, or a recruiting")
+    w("SaaS tenant - never at their own domain. Brand-domain verification is")
+    w("structurally unable to help there, because the brand's domain never")
+    w("appears. A shortener used by a supplement retailer and a shortener used")
+    w("by a phishing campaign are the same object.\n")
+    w("So the ceiling on this approach is not allowlist size. It is that a")
+    w("large share of legitimate bulk SMS is sent on infrastructure")
+    w("indistinguishable from the attacker's. Raising it needs a signal the")
+    w("message body does not carry - the sender ID, which iOS does hand the")
+    w("extension, and which this project has not used because the corpora do")
+    w("not have it.\n")
+    w("## Two parsing bugs worth recording\n")
     w("The first version of the override cleared a real phishing message:\n")
     w("```")
     w("  ANZ: $65.37 sent to [name] - 03/08. If this was NOT done by you,")
     w("  visit: anz.com.au.secure93.ga/")
     w("```")
-    w("The registered domain is `secure93.ga`; the brand is a subdomain prefix.")
+    w("**1. Host truncation.** The registered domain is `secure93.ga`; the")
+    w("brand is a subdomain prefix.")
     w("`URL_RE` stops at the first recognised bare TLD, so the host read as")
     w("`anz.com.au` and verification passed. `urlfeat.hosts` now re-reads the")
     w("host from the source text and trims trailing labels until the public")
@@ -305,6 +346,14 @@ def main() -> int:
     w("sentence running straight on from a link. Wrongly cleared phishing went")
     w("from 1 to 0, and arm D improved on its own because the features were")
     w("reading the wrong domain throughout.\n")
+    w("**2. Substring brand matching.** Brands were matched with `brand in")
+    w("text`. Harmless with the original 28 entries; the moment the allowlist")
+    w("gained ING, `ing` matched *including*, *inspecting*, *signing* and")
+    w("*Everything*, firing `brand_mismatch` on most English sentences and")
+    w("suppressing verification on legitimate messages. It also inflated the")
+    w("apparent detection signal: `brand_mismatch` looked like it fired on")
+    w("75.8% of real phishing, against 9.0% once matching was corrected to word")
+    w("boundaries. A short entry in an allowlist is a trap.\n")
     w("## Where this leaves it\n")
     w("Four arms, and none shippable in Australia:\n")
     w("- **A** catches modern phishing but junks 81% of real Australian messages")
