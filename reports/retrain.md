@@ -11,49 +11,55 @@ families and attacker campaign-mutations cannot straddle it.
 | corpus holdout | 1,861 | legacy UCI/Mendeley performance |
 | real benign SMS | 992 | false positives on modern transactional SMS |
 | Australian 58 | 58 | false positives, hand-verified legitimate |
-| NC State holdout | 666 | recall on modern real phishing campaigns |
+| NC State holdout | 628 | recall on modern real phishing campaigns |
+| **AU phishing** | **192** | **recall on Australian-targeted campaigns, never in training** |
 | AU probe | 10 | synthetic 2026 Australian scams and hard negatives |
 
 ## Results
 
-| arm | train n | corpus F1 | FP real ham | FP AU 58 | recall modern | AU probe |
-|---|---:|---:|---:|---:|---:|---:|
-| A. corpus only (shipped) | 7,269 | 0.956 | 64.7% | 81.0% | 88.3% | 9/10 |
-| B. + real benign SMS | 11,465 | 0.939 | 0.7% | 6.9% | 6.3% | 4/10 |
-| C. + benign + modern malicious | 14,128 | 0.952 | 1.9% | 51.7% | 97.4% | 9/10 |
-| D. C + structural URL features | 14,128 | 0.943 | 2.0% | 36.2% | 97.7% | 9/10 |
-| E. D + verified-brand override | 14,128 | 0.943 | 2.0% | 24.1% | 97.7% | 9/10 |
+| arm | train n | corpus F1 | FP real ham | FP AU 58 | recall modern | recall AU | AU probe |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A. corpus only (shipped) | 7,269 | 0.956 | 64.7% | 81.0% | 88.5% | 89.1% | 9/10 |
+| B. + real benign SMS | 11,465 | 0.939 | 0.7% | 6.9% | 5.4% | 22.4% | 4/10 |
+| C. + benign + modern malicious | 13,974 | 0.953 | 1.8% | 48.3% | 97.0% | 96.9% | 9/10 |
+| D. C + structural URL features | 13,974 | 0.944 | 2.0% | 34.5% | 97.9% | 96.4% | 9/10 |
+| E. D + verified-brand override | 13,974 | 0.944 | 2.0% | 22.4% | 97.9% | 96.4% | 9/10 |
 
 `FP` columns are the share wrongly flagged, lower is better. `recall
 modern` is the share of held-out real phishing campaigns caught, higher
-is better.
+is better. `recall AU` is the same on the Australian-targeted campaigns,
+which no arm trains on - see `reports/au_eval.md`.
+
+The Australian campaigns are excluded from every training set here, so
+arms C, D and E differ from an earlier run of this script that had them
+in. That cost about 6% of the NC State training campaigns.
 
 ## AU probe, arm by arm
 
 | probe | truth | A | B | C | D | E |
 |---|---|---:|---:|---:|---:|---:|
-| toll scam | scam | 0.577 | **0.172** | 0.644 | 0.998 | 0.998 |
-| parcel scam | scam | 0.720 | **0.293** | 0.957 | 1.000 | 1.000 |
-| ATO scam | scam | 0.636 | **0.224** | **0.479** | **0.267** | **0.267** |
-| bank scam | scam | 0.688 | **0.360** | 0.962 | 1.000 | 1.000 |
-| MFA fatigue | scam | 0.589 | **0.167** | 0.793 | 0.645 | 0.645 |
-| myGov scam | scam | **0.458** | **0.113** | 0.917 | 0.998 | 0.998 |
-| benign OTP | ham | 0.369 | 0.022 | 0.043 | 0.030 | 0.030 |
-| benign parcel | ham | 0.433 | 0.034 | 0.388 | 0.119 | 0.000 |
-| benign booking | ham | 0.405 | 0.092 | 0.421 | 0.461 | 0.461 |
-| benign personal | ham | 0.104 | 0.038 | 0.081 | 0.057 | 0.057 |
+| toll scam | scam | 0.577 | **0.172** | 0.560 | 0.997 | 0.997 |
+| parcel scam | scam | 0.720 | **0.293** | 0.962 | 1.000 | 1.000 |
+| ATO scam | scam | 0.636 | **0.224** | **0.388** | **0.218** | **0.218** |
+| bank scam | scam | 0.688 | **0.360** | 0.958 | 1.000 | 1.000 |
+| MFA fatigue | scam | 0.589 | **0.167** | 0.800 | 0.653 | 0.653 |
+| myGov scam | scam | **0.458** | **0.113** | 0.777 | 0.991 | 0.991 |
+| benign OTP | ham | 0.369 | 0.022 | 0.034 | 0.024 | 0.024 |
+| benign parcel | ham | 0.433 | 0.034 | 0.256 | 0.076 | 0.000 |
+| benign booking | ham | 0.405 | 0.092 | 0.319 | 0.411 | 0.411 |
+| benign personal | ham | 0.104 | 0.038 | 0.084 | 0.058 | 0.058 |
 
 Bold marks a wrong answer.
 
 ## Where arm C still fails: the Australian 58
 
-Arm C flags 1.9% of held-out real benign SMS but **51.7%** of the
+Arm C flags 1.8% of held-out real benign SMS but **48.3%** of the
 hand-verified Australian messages. The two sets differ in two ways that
 both matter.
 
 | | arm A | arm B | arm C | arm D | arm E |
 |---|---:|---:|---:|---:|---:|
-| one-time code / verification (32) | 72% | 0% | 22% | 19% | 16% |
+| one-time code / verification (32) | 72% | 0% | 16% | 16% | 12% |
 | other legitimate (26) | 92% | 15% | 88% | 58% | 35% |
 
 The split is not where it was expected. Arm C largely **fixed**
@@ -76,9 +82,9 @@ with it.
 Distribution compounds it. The Australian 58 is the only benign test set
 with no representation in training - the private training ham is
 dominated by Indian transactional SMS, and an Indian e-commerce dispatch
-notice does not read like an international courier's. The 1.9% figure is
+notice does not read like an international courier's. The 1.8% figure is
 in-distribution
-and flattering; **51.7% is the out-of-distribution number**, and it is the
+and flattering; **48.3% is the out-of-distribution number**, and it is the
 one that predicts deployment in Sydney.
 
 ## Arm D: structural URL features
@@ -92,13 +98,13 @@ present). Everything is computable offline from the public suffix list,
 because the extension never touches the network.
 
 It helps, and not enough: false positives on the Australian set fall
-**51.7% -> 36.2%** with recall holding at 97.7%.
+**48.3% -> 34.5%** with recall holding at 97.9%.
 
 Breaking down the messages it still gets wrong says why:
 
-| of the 21 still flagged | n | |
+| of the 20 still flagged | n | |
 |---|---:|---|
-| no URL at all | 6 | URL features structurally cannot help |
+| no URL at all | 5 | URL features structurally cannot help |
 | carries `brand_verified=1` | 7 | **the exonerating evidence is present and ignored** |
 | has a URL, brand unrecognised | 8 | allowlist coverage |
 
@@ -131,17 +137,17 @@ bug costs recall and never manufactures a false accusation.
 Measured before wiring it in:
 
 - clears **14 of 58** legitimate Australian messages
-- wrongly clears **0 of 666** held-out phishing campaigns
+- wrongly clears **0 of 628** held-out phishing campaigns
 
-Result: Australian false positives **36.2% -> 24.1%**, recall
-unchanged at 97.7%, corpus F1 0.943.
+Result: Australian false positives **34.5% -> 22.4%**, recall
+unchanged at 97.9%, corpus F1 0.944.
 
-What remains is 14 messages, and the composition has changed
+What remains is 13 messages, and the composition has changed
 completely:
 
 | | n |
 |---|---:|
-| no URL at all | 6 |
+| no URL at all | 5 |
 | URL present, brand not in the allowlist | 8 |
 | brand verified yet still flagged | 0 |
 
@@ -157,12 +163,12 @@ market - banks, telcos, government, couriers, health insurers, utilities,
 retail - deliberately *not* by reading which test messages failed, which
 would have been fitting to the held-out set.
 
-It changed the Australian figure by nothing. Of the 14 messages still
+It changed the Australian figure by nothing. Of the 13 messages still
 flagged:
 
 | | n |
 |---|---:|
-| no URL at all | 6 |
+| no URL at all | 5 |
 | URL on third-party infrastructure | 8 |
 | URL on an allowlisted brand domain | 0 |
 
@@ -214,9 +220,9 @@ Four arms, and none shippable in Australia:
 
 - **A** catches modern phishing but junks 81% of real Australian messages
 - **B** stops the false alarms and catches almost nothing
-- **C** does both well except on the Australian set, at 51.7%
-- **D** structural features bring that to 36.2%
-- **E** the override brings it to **24.1%**, at no cost to recall
+- **C** does both well except on the Australian set, at 48.3%
+- **D** structural features bring that to 34.5%
+- **E** the override brings it to **22.4%**, at no cost to recall
 
 Arm E is the best configuration measured and still junks roughly one in
 four legitimate Australian messages. The architecture hypothesis was

@@ -43,6 +43,16 @@ from smishguard.near_dup import semantic_groups  # noqa: E402
 from smishguard.split import add_semantic_groups, grouped_split  # noqa: E402
 from smishguard.urlfeat import BRANDS, FEATURES as URL_FEATURES, features as url_features, hosts  # noqa: E402
 from smishguard.urlfeat import _extractor  # noqa: E402
+from smishguard.sender import brands_claimed  # noqa: E402
+
+# Global consumer names are excluded: a US corpus impersonating Amazon says
+# nothing about Australian targeting, whereas one impersonating CommBank does.
+GLOBAL_BRANDS = {"apple", "amazon", "netflix", "paypal", "google", "microsoft",
+                 "facebook", "instagram", "whatsapp", "uber", "spotify", "ebay",
+                 "dhl", "fedex", "ups", "usps", "coinbase", "binance", "linkedin",
+                 "twitter", "x", "tiktok", "dropbox", "adobe", "steam",
+                 "playstation", "xbox"}
+AU_BRANDS = {b for b in BRANDS if b not in GLOBAL_BRANDS}
 
 PRIVATE = ROOT / "data" / "raw" / "personal" / "business_sms.jsonl"
 NCSU = ROOT / "data" / "raw" / "ncsu" / "phishing_messages.csv"
@@ -81,6 +91,25 @@ def load_private() -> pd.DataFrame:
     return df
 
 
+def ncsu_english_members() -> pd.DataFrame:
+    """Every English NC State message with its canonical campaign id.
+
+    `load_ncsu` keeps one row per campaign; the evaluation manifest needs all
+    members so that a later `BRANDS` edit cannot silently change test
+    membership without the hashes disagreeing.
+    """
+    raw = pd.read_csv(NCSU, dtype=str, keep_default_na=False, header=0, names=NCSU_COLS)
+    u = raw["message"].drop_duplicates()
+    u = u[u.str.strip().str.len() > 0]
+    eng = u[u.str.contains(EN)
+            & ~u.str.contains(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
+            & ~u.str.contains(r"[\u0400-\u04ff]")].reset_index(drop=True)
+    groups = json.loads(CACHE.read_text())
+    if len(groups) != len(eng):
+        raise RuntimeError(f"campaign cache {len(groups)} != english subset {len(eng)}")
+    return pd.DataFrame({"text": eng, "campaign": groups})
+
+
 def load_ncsu() -> pd.DataFrame:
     """One message per campaign. Campaign ids are cached: grouping 15k strings
     takes ~2 minutes."""
@@ -101,7 +130,15 @@ def load_ncsu() -> pd.DataFrame:
         groups = [int(g) for g in semantic_groups(eng.tolist())]
         CACHE.write_text(json.dumps(groups))
     df = pd.DataFrame({"text": eng, "campaign": groups})
+    # A campaign is Australian-targeted if ANY member names an Australian
+    # institution. Flagging per-member and lifting to the campaign matters: in 14
+    # of them only some members name the brand, so flagging the representative
+    # alone would leave siblings of held-out messages in training.
+    named = pd.Series([bool(AU_BRANDS & set(brands_claimed(t))) for t in df["text"]],
+                      index=df.index)
+    au_camps = set(df.loc[named, "campaign"])
     df = df.drop_duplicates(subset="campaign", keep="first").reset_index(drop=True)
+    df["au"] = df["campaign"].isin(au_camps)
     df["label"], df["source"] = "malicious", "ncsu"
     df["has_url"] = df["text"].map(has_url)
     df["norm"] = df["text"].map(normalise)
@@ -123,6 +160,7 @@ def fit_eval(train, name, tests, mode="text"):
     return {"name": name, "n": len(train), "f1": f1, "precision": p, "recall": r,
             "fp_private": flag(tests["private"]), "fp_au": flag(tests["au"]),
             "rec_ncsu": flag(tests["ncsu"]),
+            "rec_au_phish": flag(tests["au_phish"]),
             "probe": sum(int((q >= THR) == bool(lab)) for q, (_, _, lab) in zip(probe_p, PROBES)),
             "probe_p": probe_p, "au_p": au_p}
 
@@ -143,8 +181,15 @@ def main() -> int:
 
     ncsu = load_ncsu()
     n_tr, n_te = grouped_split(ncsu, test_size=0.2, seed=SEED, group_col="campaign")
+    # The Australian-targeted campaigns become a held-out test set of their own.
+    # Removed AFTER the split, so the non-AU holdout is the same set of campaigns
+    # as before minus its AU members, and deltas stay interpretable.
+    au_phish = ncsu[ncsu["au"]].reset_index(drop=True)
+    n_tr = n_tr[~n_tr["au"]].reset_index(drop=True)
+    n_te = n_te[~n_te["au"]].reset_index(drop=True)
 
-    tests = {"corpus": c_te, "private": p_te, "au": au, "ncsu": n_te}
+    tests = {"corpus": c_te, "private": p_te, "au": au, "ncsu": n_te,
+             "au_phish": au_phish}
     all3 = pd.concat([c_tr, p_tr, n_tr], ignore_index=True)
     arms = [
         ("A. corpus only (shipped)", c_tr, "text"),
@@ -168,18 +213,26 @@ def main() -> int:
     w(f"| real benign SMS | {len(p_te):,} | false positives on modern transactional SMS |")
     w(f"| Australian 58 | {len(au)} | false positives, hand-verified legitimate |")
     w(f"| NC State holdout | {len(n_te):,} | recall on modern real phishing campaigns |")
+    w(f"| **AU phishing** | **{len(au_phish)}** | **recall on Australian-targeted campaigns, "
+      f"never in training** |")
     w("| AU probe | 10 | synthetic 2026 Australian scams and hard negatives |")
     w("")
     w("## Results\n")
-    w("| arm | train n | corpus F1 | FP real ham | FP AU 58 | recall modern | AU probe |")
-    w("|---|---:|---:|---:|---:|---:|---:|")
+    w("| arm | train n | corpus F1 | FP real ham | FP AU 58 | recall modern | "
+      "recall AU | AU probe |")
+    w("|---|---:|---:|---:|---:|---:|---:|---:|")
     for m in res:
         w(f"| {m['name']} | {m['n']:,} | {m['f1']:.3f} | {m['fp_private']:.1%} | "
-          f"{m['fp_au']:.1%} | {m['rec_ncsu']:.1%} | {m['probe']}/10 |")
+          f"{m['fp_au']:.1%} | {m['rec_ncsu']:.1%} | {m['rec_au_phish']:.1%} | "
+          f"{m['probe']}/10 |")
     w("")
     w("`FP` columns are the share wrongly flagged, lower is better. `recall")
     w("modern` is the share of held-out real phishing campaigns caught, higher")
-    w("is better.\n")
+    w("is better. `recall AU` is the same on the Australian-targeted campaigns,")
+    w("which no arm trains on - see `reports/au_eval.md`.\n")
+    w("The Australian campaigns are excluded from every training set here, so")
+    w("arms C, D and E differ from an earlier run of this script that had them")
+    w("in. That cost about 6% of the NC State training campaigns.\n")
     w("## AU probe, arm by arm\n")
     w("| probe | truth | A | B | C | D | E |")
     w("|---|---|---:|---:|---:|---:|---:|")
@@ -196,7 +249,9 @@ def main() -> int:
     kind = au["text"].str.contains(OTP).map({True: "one-time code / verification",
                                              False: "other legitimate"})
     w("## Where arm C still fails: the Australian 58\n")
-    w("Arm C flags 1.9% of held-out real benign SMS but **51.7%** of the")
+    _c = next(r for r in res if r["name"].startswith("C."))
+    w(f"Arm C flags {_c['fp_private']:.1%} of held-out real benign SMS but "
+      f"**{_c['fp_au']:.1%}** of the")
     w("hand-verified Australian messages. The two sets differ in two ways that")
     w("both matter.\n")
     w("| | arm A | arm B | arm C | arm D | arm E |")
@@ -224,9 +279,9 @@ def main() -> int:
     w("Distribution compounds it. The Australian 58 is the only benign test set")
     w("with no representation in training - the private training ham is")
     w("dominated by Indian transactional SMS, and an Indian e-commerce dispatch")
-    w("notice does not read like an international courier's. The 1.9% figure is")
+    w(f"notice does not read like an international courier's. The {_c['fp_private']:.1%} figure is")
     w("in-distribution")
-    w("and flattering; **51.7% is the out-of-distribution number**, and it is the")
+    w(f"and flattering; **{_c['fp_au']:.1%} is the out-of-distribution number**, and it is the")
     w("one that predicts deployment in Sydney.\n")
     w("## Arm D: structural URL features\n")
     w(f"`smishguard.urlfeat` adds {len(URL_FEATURES)} features read from the link structure")
@@ -238,7 +293,7 @@ def main() -> int:
     w("because the extension never touches the network.\n")
     d = res[3]
     w(f"It helps, and not enough: false positives on the Australian set fall")
-    w(f"**51.7% -> {d['fp_au']:.1%}** with recall holding at {d['rec_ncsu']:.1%}.\n")
+    w(f"**{_c['fp_au']:.1%} -> {d['fp_au']:.1%}** with recall holding at {d['rec_ncsu']:.1%}.\n")
     bad = [t for t, q in zip(au["text"], d["au_p"]) if q >= THR]
     n_nourl = sum(1 for t in bad if not hosts(t))
     n_ver = sum(1 for t in bad if url_features(t)["brand_verified"])
@@ -358,7 +413,7 @@ def main() -> int:
     w("Four arms, and none shippable in Australia:\n")
     w("- **A** catches modern phishing but junks 81% of real Australian messages")
     w("- **B** stops the false alarms and catches almost nothing")
-    w("- **C** does both well except on the Australian set, at 51.7%")
+    w(f"- **C** does both well except on the Australian set, at {_c['fp_au']:.1%}")
     w(f"- **D** structural features bring that to {d['fp_au']:.1%}")
     w(f"- **E** the override brings it to **{e['fp_au']:.1%}**, at no cost to recall\n")
     w("Arm E is the best configuration measured and still junks roughly one in")
