@@ -303,6 +303,7 @@ scripts/
   audit_personal_fp.py -> reports/personal_fp_audit.md
   retrain_experiments.py -> reports/retrain.md
   audit_ncsu.py        -> reports/ncsu_audit.md
+  audit_sender.py      -> reports/sender.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
 ```
 
@@ -360,10 +361,26 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       of the 14 remaining failures, 6 carry no URL and 8 point at marketing
       shorteners and SaaS tenants, never the sender's own domain. Only one is
       a missing brand
-- [ ] Use the sender ID. It is the signal the body does not carry, iOS hands
-      it to the extension, and no corpus here has it — which is why it has
-      not been used. A per-sender allowlist is the only thing that separates
-      a retailer's shortener from an attacker's
+- [x] Use the sender ID (`src/smishguard/sender.py`) — measured, and the
+      answer is mostly no. Sender format alone separates my legitimate
+      messages from the modern malicious corpus at **89.0% balanced
+      accuracy**, and that number is worthless twice over: the legitimate
+      corpus has 0% long-number senders *because the privacy filter in the
+      extraction script removed them*, and the rest is collection locale,
+      since US carriers cannot use alphanumeric sender IDs at all. The one
+      defensible use is a rule taken from regulation rather than from the
+      data — under the ACMA SMS Sender ID Register, in force since 1 July
+      2026, *brand named in the body + raw phone number as sender* is a claim
+      to an identity that is not in the register. It reaches **15.8%** of the
+      203 Australian-targeted campaigns in the corpus, and its
+      false-positive cost is **unmeasurable with this corpus** — the only
+      format it fires on is the one that was filtered out. Left unshipped,
+      and not only for that: 63.5% of those campaigns impersonated an
+      Australian brand *from an alphanumeric sender ID*, so the format that
+      looks most trustworthy is the one attackers used most, and 20.2% rotate
+      format mid-campaign. The sender may only ever raise suspicion, never
+      clear a message — the mirror of the URL override.
+      See [`reports/sender.md`](reports/sender.md)
 - [ ] Australian benign data in *training*. 58 hand-checked messages is
       enough to measure the failure, not to fix it
 - [ ] Adversarial harness: homoglyphs, URL obfuscation, typosquats, paraphrase
@@ -443,6 +460,24 @@ and read the reports before you need to answer:
     substrings, so adding ING made `ing` match *including*, *signing* and
     *Everything* — inflating apparent detection on real phishing from a true
     9.0% to a spurious 75.8%. A short entry in an allowlist is a trap.
-12. **Why quote 0.829 and not 0.956?** They answer different questions:
+12. **The sender ID gets 89% on its own — why not ship it?** Two reasons, and
+    the first one I got wrong before a review caught it. I reported the rule
+    as costing *zero* false positives across 6,266 real messages. It cannot
+    cost anything on that corpus: the rule only fires on long-number senders,
+    and the extraction script filters those out — that filter is how personal
+    contacts are kept out of a corpus built from my own phone. A test set
+    with no instance of the trigger cannot produce a false positive, so the
+    honest claim is unmeasurable, not zero. And the real cost isn't zero,
+    because alphanumeric IDs are one-way and can't receive replies, so every
+    business running *reply Y to confirm* sends from a number. Second, the
+    89% itself is confounded: partly mechanical from that same filter, and
+    otherwise measuring Australia-versus-America, since US carriers can't use
+    alphanumeric IDs at all. What's left is a rule from regulation rather than
+    from data — under the ACMA Sender ID Register, "brand in the body, raw
+    number as sender" claims an unregistered identity — and it reaches only
+    15.8% of Australian-targeted campaigns, because 63.5% of them impersonated
+    a brand *from an alphanumeric ID*. So the sender may only raise suspicion,
+    never clear a message.
+13. **Why quote 0.829 and not 0.956?** They answer different questions:
    in-distribution versus transfer to messages unlike the training data. The
    second is the one a deployed filter lives or dies by.
