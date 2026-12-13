@@ -322,6 +322,7 @@ scripts/
   diagnose_au_precision.py -> reports/au_precision.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
   export_suffix_list.py -> ios/.../PublicSuffixData.swift + BrandData.swift
+  export_url_model.py  -> artifacts/model_url.json (arm D), gitignored
                           + artifacts/parity_hosts.json, parity_urlfeat.json
 ```
 
@@ -444,7 +445,20 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       mostly-ASCII 2012 text could never have tested it. **The device is
       unchanged so far** — it still runs the text-only artifact at 82.8%
       Australian false positives. Scoring the URL features on-device, and the
-      override, are not wired in yet. Two defects surfaced,
+      override, are not wired in yet. Arm D is now exportable and scorable in
+      Swift — `scripts/export_url_model.py` writes the 12 URL-feature weights
+      beside the text block, `LinearModel.swift` scores both, and the
+      override is behind an explicit `StructuralOverride` flag that is **off
+      by default**. Parity: arm D max |Δp| **7.8e-16** over 13,189 rows with
+      0 label disagreements, arm E clearing the same 6 messages Python's
+      `StructuralOverride` clears. The export is fitted on the *arms'
+      training split* rather than on all data, so `retrain.md`'s 34.5% and
+      `au_eval.md`'s 96.2% apply to this artifact directly — refitting on
+      everything is what once let arm A be scored and called "the shipped
+      model". What remains is the deployment choice itself: arm E is 22.4%
+      against arm D's 34.5%, but arm E scores §4's vishing probe at 0.0000
+      where D scores it 0.8341, so the override trades Australian precision
+      for a live bypass rather than a hypothetical one. Two defects surfaced,
       neither findable from the data. (1) **The override could be cleared on
       an attacker's link.** `https://commbank.com.au@evil.ru/login` read as
       host `commbank.com.au` because host characters stop at `@`, so strict

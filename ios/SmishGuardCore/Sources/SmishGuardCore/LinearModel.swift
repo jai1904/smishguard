@@ -48,6 +48,32 @@ public struct LinearModel: Sendable {
         public var isMalicious: Bool { probability >= threshold }
         /// Features that pushed the score up, largest contribution first.
         public let topContributions: [(feature: String, weight: Double)]
+        /// True when the structural override cleared this message, so the
+        /// probability above is 0 by rule and not by scoring.
+        public let clearedByOverride: Bool
+    }
+
+    /// Whether verified structure may overrule the text model (`arm E`).
+    ///
+    /// **Off by default, and deliberately not a detail.** The override takes
+    /// Australian false positives from 34.5% to 22.4% at no cost to recall on
+    /// observed phishing, which is the best precision this project has
+    /// measured. It also creates a miss that arm D does not have:
+    /// `reports/adversarial.md` section 4 scores a vishing message - genuine
+    /// brand link, attacker's phone number as the call to action - at 0.8341
+    /// under arm D and **0.0000** under arm E. Every ingredient of that
+    /// message is legitimate on its own, so strict verification holds and the
+    /// text is never consulted.
+    ///
+    /// Enabling it is therefore a judgement about which failure is worse on a
+    /// real phone, not a tuning knob, and the caller has to say so explicitly.
+    public enum StructuralOverride: Sendable {
+        /// Score arm D as fitted. Structure votes; it does not decide.
+        case off
+        /// Force ham when `brand_verified_strict` holds. One-directional: it
+        /// can only clear a message, never condemn one, so a bug here costs
+        /// recall rather than manufacturing a false accusation.
+        case clearStrictlyVerified
     }
 
     private let vocabulary: [String: Int]
@@ -59,7 +85,15 @@ public struct LinearModel: Sendable {
     private let ngramMax: Int
     private let sublinearTF: Bool
 
+    /// Weights for the 12 structural URL features, in `UrlFeatures.names`
+    /// order. Empty for a format_version 1 export, which has no url block;
+    /// scoring then behaves exactly as before.
+    private let urlCoef: [Double]
+
     public let featureCount: Int
+
+    /// True when this export carries the structural URL block (arm D).
+    public var usesURLFeatures: Bool { !urlCoef.isEmpty }
 
     // MARK: - Loading
 
@@ -79,8 +113,12 @@ public struct LinearModel: Sendable {
             return v
         }
 
+        // 1 = text only. 2 = text plus the structural URL block. Anything
+        // else is refused rather than scored on the half we understand.
         let version: Int = try required("format_version", in: raw)
-        guard version == 1 else { throw ModelError.unsupportedFormat(version) }
+        guard version == 1 || version == 2 else {
+            throw ModelError.unsupportedFormat(version)
+        }
 
         // Refuse to run against an export we do not implement. A silent
         // mismatch here is the likeliest source of a model that "works" on
@@ -126,6 +164,35 @@ public struct LinearModel: Sendable {
             throw ModelError.missingField("idf/coef length must equal vocabulary size")
         }
 
+        if version >= 2 {
+            // The names are checked, not assumed. Python indexes this block
+            // positionally, so a reordering between the two sides would apply
+            // `confusable_word`'s weight to `brand_verified_strict` and still
+            // produce a plausible-looking probability.
+            let names: [String] = try required("url_feature_names", in: raw)
+            guard names == UrlFeatures.names else {
+                throw ModelError.parameterMismatch(
+                    "url_feature_names",
+                    expected: UrlFeatures.names.joined(separator: ","),
+                    got: names.joined(separator: ","))
+            }
+            let weights: [Double] = try required("url_coef", in: raw)
+            guard weights.count == names.count else {
+                throw ModelError.missingField("url_coef length must equal url_feature_names")
+            }
+            // The text block is L2-normalised by the vectoriser; the url block
+            // is raw, because FeatureUnion hstacks without rescaling. If a
+            // future export normalises it, this code would be wrong.
+            let normalised = raw["url_block_normalised"] as? Bool ?? false
+            guard normalised == false else {
+                throw ModelError.parameterMismatch(
+                    "url_block_normalised", expected: "false", got: "true")
+            }
+            self.urlCoef = weights
+        } else {
+            self.urlCoef = []
+        }
+
         // Built once at load, not rebuilt on every explained prediction.
         var inverse = [Int: String](minimumCapacity: vocabulary.count)
         for (token, idx) in vocabulary { inverse[idx] = token }
@@ -135,11 +202,17 @@ public struct LinearModel: Sendable {
 
     // MARK: - Scoring
 
-    /// Mirrors sklearn: count -> sublinear tf -> * idf -> L2 normalise -> dot(coef) + intercept.
+    /// Mirrors sklearn: count -> sublinear tf -> * idf -> L2 normalise ->
+    /// dot(coef) + intercept, plus `dot(url vector, url coef)` when this
+    /// export carries the url block. The url block is added AFTER the text
+    /// block is normalised and is not itself normalised - that is what
+    /// FeatureUnion does, and the exporter records it in
+    /// `url_block_normalised`.
     public func predict(
         _ text: String,
         threshold: Double = LinearModel.defaultThreshold,
-        explain: Bool = false
+        explain: Bool = false,
+        override: StructuralOverride = .off
     ) -> Prediction {
         let features = Analyzer.analyze(text, ngramMin: ngramMin, ngramMax: ngramMax)
 
@@ -166,12 +239,32 @@ public struct LinearModel: Sendable {
             if explain { contributions.append((inverseVocabulary[idx] ?? "?", contribution)) }
         }
 
+        var strictlyVerified = false
+        if !urlCoef.isEmpty {
+            let urlFeatures = UrlFeatureExtractor.features(text)
+            strictlyVerified = urlFeatures.brandVerifiedStrict == 1.0
+            for (i, value) in urlFeatures.vector.enumerated() where value != 0 {
+                let contribution = value * urlCoef[i]
+                score += contribution
+                if explain {
+                    contributions.append(("url:\(UrlFeatures.names[i])", contribution))
+                }
+            }
+        } else if override == .clearStrictlyVerified {
+            // Arm E is arm D plus the override. Applying it to a text-only
+            // model would clear messages using a feature that model never
+            // saw, which is not a configuration anything here has measured.
+            strictlyVerified = false
+        }
+
+        let cleared = override == .clearStrictlyVerified && strictlyVerified
         return Prediction(
-            probability: 1.0 / (1.0 + exp(-score)),
+            probability: cleared ? 0.0 : 1.0 / (1.0 + exp(-score)),
             threshold: threshold,
             topContributions: explain
                 ? contributions.sorted { $0.1 > $1.1 }.prefix(5).map { (feature: $0.0, weight: $0.1) }
-                : []
+                : [],
+            clearedByOverride: cleared
         )
     }
 }
