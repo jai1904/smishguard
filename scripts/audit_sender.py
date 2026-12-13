@@ -85,8 +85,10 @@ def main() -> None:
           "What survives honestly: among business senders that passed that filter,",
           f"{pct(dh[ALPHANUMERIC], len(ham))} use an alphanumeric sender ID and {pct(dh[SHORTCODE], len(ham))} a short code,",
           f"and all {len(ham_au)} hand-verified Australian messages are alphanumeric. The phishing",
-          "column is unfiltered and real. `chat.db` was deleted after extraction, so correcting",
-          "this means rebuilding the corpus, not re-running a script.", ""]
+          "column is unfiltered and real. Correcting this means rebuilding the corpus,",
+          "not re-running a script: the working copy of `chat.db` was deleted after",
+          "extraction, and a fresh one would have to be re-copied and re-extracted under a",
+          "filter that keeps long-number senders.", ""]
 
     X = np.array(hk + pk, dtype=object).reshape(-1, 1)
     y = np.array([0] * len(hk) + [1] * len(pk))
@@ -156,8 +158,9 @@ def main() -> None:
           "So the rule's false-positive cost is **unmeasured, and unmeasurable with this",
           "corpus**, while first principles say it is real. Pricing it needs a fresh extraction",
           "that keeps long-number senders and separates businesses from personal contacts some",
-          "other way - a privacy problem rather than an engineering one. `chat.db` is deleted,",
-          "so that is a rebuild, not a re-run.", "",
+          "other way - a privacy problem rather than an engineering one. The live Messages",
+          "database still exists, so that is a rebuild rather than an impossibility, but it is",
+          "a rebuild and not a re-run.", "",
           "## 4. What it reaches, measured - and this is the part that matters", ""]
 
 

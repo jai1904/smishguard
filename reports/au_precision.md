@@ -309,13 +309,31 @@ and not one Australian institutional sender outside the held-out set.
   largely fixed that: held-out benign bulk SMS with links now flags at
   1.6%. What it did not fix is the register, because the data it
   learned the benign class from is Indian.
-- **What would actually help** is one thing only: legitimate
-  Australian institutional SMS in *training*, from a source that is not
-  one of the two held-out test sets. Nothing in this repository is such a
-  source, and the private corpus cannot be regenerated - `chat.db` is
-  deleted. This is therefore a blocked item, and saying so is more useful
-  than the previous phrasing, which implied hand-checking a few hundred
-  more messages would do it.
+- **What would actually help** is legitimate Australian institutional SMS
+  in *training*, from a source that is not one of the two held-out test
+  sets. Nothing in this repository is such a source. That makes the item
+  slow rather than blocked, and the distinction matters, because an
+  earlier draft of this report called it blocked on the grounds that
+  `chat.db` was deleted and the corpus could not be regenerated. That
+  was wrong. What was deleted was the working copy; the live Messages
+  database is intact and still accumulating, and
+  `scripts/extract_personal_sms.py` can be re-run against a fresh copy.
+  Three routes exist, and they are not equivalent:
+
+  1. **Re-extract.** Cheapest, and it deepens the register without
+     broadening it: the same 22 Australian sender IDs, more messages
+     each. The frozen 58 must stay out of training, so anything new from
+     those senders needs the paraphrase-family split the pipeline
+     already applies, or it leaks.
+  2. **Recruit donors.** More Australian senders, which is what the
+     measurement above actually says is missing - the gap is register
+     coverage, not message count. Costs a privacy protocol and other
+     people's consent.
+  3. **Supply the acquittal structurally instead of lexically.** If the
+     model cannot acquit an Australian institution on vocabulary, verify
+     its domain instead. That is what arm E already does, and it is
+     measured: Australian false positives 48.3% -> 34.5% -> 22.4% at no
+     cost to recall. None of it is on the phone yet.
 - **Unchanged:** none of the Australian sets were used to select anything
   here. The frozen manifest behind `reports/au_eval.md` is untouched, and
   no brand, feature or threshold was picked from a test set.

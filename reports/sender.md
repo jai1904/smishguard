@@ -27,8 +27,10 @@ traffic uses one.
 What survives honestly: among business senders that passed that filter,
 98.0% use an alphanumeric sender ID and 2.0% a short code,
 and all 58 hand-verified Australian messages are alphanumeric. The phishing
-column is unfiltered and real. `chat.db` was deleted after extraction, so correcting
-this means rebuilding the corpus, not re-running a script.
+column is unfiltered and real. Correcting this means rebuilding the corpus,
+not re-running a script: the working copy of `chat.db` was deleted after
+extraction, and a fresh one would have to be re-copied and re-extracted under a
+filter that keeps long-number senders.
 
 A classifier given **nothing but the sender format** - four categories, no message
 text at all - reaches **89.0% balanced accuracy** on this pair (98.0% recall on my
@@ -91,8 +93,9 @@ brand-from-a-number traffic is ordinary, not anomalous.
 So the rule's false-positive cost is **unmeasured, and unmeasurable with this
 corpus**, while first principles say it is real. Pricing it needs a fresh extraction
 that keeps long-number senders and separates businesses from personal contacts some
-other way - a privacy problem rather than an engineering one. `chat.db` is deleted,
-so that is a rebuild, not a re-run.
+other way - a privacy problem rather than an engineering one. The live Messages
+database still exists, so that is a rebuild rather than an impossibility, but it is
+a rebuild and not a re-run.
 
 ## 4. What it reaches, measured - and this is the part that matters
 

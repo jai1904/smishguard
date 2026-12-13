@@ -416,7 +416,7 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       flips). Two review-caught construction bugs are written up in the
       report: DoorDash counted as Australian, and 7 campaigns scored on text
       naming no Australian institution at all
-- [ ] **Australian benign data in *training* — diagnosed, and blocked**
+- [ ] **Australian benign data in *training* — diagnosed; slow, not blocked**
       (`reports/au_precision.md`). Arm C flags 48.3% of the legitimate
       Australian 58, and none of the three obvious explanations is the
       reason. Not too little benign data: 4,196 real received SMS are in
@@ -442,10 +442,15 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       spam fakes it constantly (11.5% of malicious vs 0.0% of ham), so
       `stop` and `text` sit in the top ten features of 34,148 — but the
       bigram that actually marks an unsubscribe facility ranks 144th, and
-      stripping all of it clears only 6. Blocked, not merely unfinished:
-      the fix needs Australian institutional SMS in training from a source
-      that is not one of the two held-out test sets, and `chat.db` is
-      deleted so the private corpus cannot be regenerated
+      stripping all of it clears only 6. **Slow rather than blocked**, and
+      an earlier version of this item said blocked on the false grounds
+      that `chat.db` was deleted: the working copy was, the live Messages
+      database was not, and `extract_personal_sms.py` can be re-run. The
+      fix needs Australian institutional SMS in training from a source
+      that is not one of the two held-out test sets — re-extracting
+      deepens the register without broadening it (same 22 senders),
+      donors would broaden it, and arm E supplies the acquittal
+      structurally instead, which is measured and undeployed
 - [x] **Adversarial harness** (`reports/adversarial.md`,
       `src/smishguard/adversarial.py`, `src/smishguard/homoglyph.py`). Every
       operator is a mutation observed in the corpus, at the intensity observed
