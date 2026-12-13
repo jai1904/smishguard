@@ -26,6 +26,26 @@ public enum ModelError: Error, CustomStringConvertible {
     }
 }
 
+/// Which url pattern an export's structural features were computed over.
+///
+/// This is part of the scoring contract, not a preference. The 12 feature
+/// names, the format version and the vocabulary size are all identical
+/// between arm D and arm F, so a file swap alone cannot be detected: arm F's
+/// weights would be applied to arm D's features and the result would look
+/// entirely plausible. The exporter records the parser; this refuses anything
+/// it does not implement.
+public enum UrlParser: String, Sendable {
+    /// `data.URL_RE` - a scheme-less host matches only on a TLD in
+    /// `_BARE_TLDS`. Arm D, and the only behaviour exports predating this
+    /// field can have had.
+    case bareTLDs = "bare_tlds"
+    /// `urlfeat.URL_RE_ANY_TLD` - any dotted token is a candidate and the
+    /// public suffix list decides. Arm F.
+    case anyTLD = "any_tld"
+
+    var parsesAnyTLD: Bool { self == .anyTLD }
+}
+
 /// TF-IDF + logistic regression scorer matching the exported scikit-learn model.
 public struct LinearModel: Sendable {
 
@@ -90,10 +110,25 @@ public struct LinearModel: Sendable {
     /// scoring then behaves exactly as before.
     private let urlCoef: [Double]
 
+    /// How this export's url features were parsed. Meaningless, and left at
+    /// `.bareTLDs`, when `urlCoef` is empty.
+    public let urlParser: UrlParser
+
     public let featureCount: Int
 
-    /// True when this export carries the structural URL block (arm D).
+    /// True when this export carries the structural URL block (arm D or F).
     public var usesURLFeatures: Bool { !urlCoef.isEmpty }
+
+    /// What the UI and the probes should call this configuration. The only
+    /// on-device evidence of which arm is actually running, so it is derived
+    /// from the file rather than written by hand.
+    public var armDescription: String {
+        guard usesURLFeatures else { return "text only" }
+        switch urlParser {
+        case .bareTLDs: return "arm D"
+        case .anyTLD: return "arm F"
+        }
+    }
 
     // MARK: - Loading
 
@@ -188,9 +223,21 @@ public struct LinearModel: Sendable {
                 throw ModelError.parameterMismatch(
                     "url_block_normalised", expected: "false", got: "true")
             }
+            // Absent means arm D: every export written before this field
+            // existed used `data.URL_RE`, so that is the only value they can
+            // have had. An unknown value is refused rather than guessed.
+            let parserName = raw["url_parser"] as? String ?? UrlParser.bareTLDs.rawValue
+            guard let parser = UrlParser(rawValue: parserName) else {
+                throw ModelError.parameterMismatch(
+                    "url_parser",
+                    expected: "bare_tlds|any_tld",
+                    got: parserName)
+            }
             self.urlCoef = weights
+            self.urlParser = parser
         } else {
             self.urlCoef = []
+            self.urlParser = .bareTLDs
         }
 
         // Built once at load, not rebuilt on every explained prediction.
@@ -254,7 +301,8 @@ public struct LinearModel: Sendable {
 
         var strictlyVerified = false
         if !urlCoef.isEmpty {
-            let urlFeatures = UrlFeatureExtractor.features(text)
+            let urlFeatures = UrlFeatureExtractor.features(
+                text, anyTLD: urlParser.parsesAnyTLD)
             strictlyVerified = urlFeatures.brandVerifiedStrict == 1.0
             for (i, value) in urlFeatures.vector.enumerated() where value != 0 {
                 let contribution = value * urlCoef[i]

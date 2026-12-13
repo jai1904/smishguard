@@ -56,6 +56,21 @@ from smishguard.urlfeat import FEATURES, features  # noqa: E402
 OUT = ROOT / "artifacts"
 POS, SEED = rx.POS, rx.SEED
 
+# `--any-tld` exports arm F instead of arm D: the same 12 features over
+# `urlfeat.URL_RE_ANY_TLD`, so a scheme-less host is parsed whatever its TLD.
+#
+# The two arms are indistinguishable from the file alone - same format
+# version, same 12 feature names, same 34,148-token vocabulary, because the
+# vectoriser is fitted on the same text either way - so the export records
+# `url_parser` and `LinearModel` refuses a value it does not implement.
+# Without that field a swap would put arm F's weights on arm D's features and
+# produce entirely plausible-looking probabilities.
+ANY_TLD = "--any-tld" in sys.argv[1:]
+ARM = "F" if ANY_TLD else "D"
+MODEL_NAME = "model_url_any_tld.json" if ANY_TLD else "model_url.json"
+PARITY_NAME = ("parity_url_any_tld_scores.json" if ANY_TLD
+               else "parity_url_scores.json")
+
 # Xcode copies resources into each target rather than referencing them, so the
 # bundled model is a separate file from the one the parity tests read. Both are
 # refreshed here, as `export_linear_model.py` does for the text-only arm, so
@@ -89,7 +104,7 @@ def main() -> int:
           f"(corpus {len(c_tr):,} + private {len(p_tr):,} + ncsu {len(n_tr):,}), "
           f"0 Australian")
 
-    pipe = build_with_url_features().fit(
+    pipe = build_with_url_features(any_tld=ANY_TLD).fit(
         train["text"], (train["label"] == POS).astype(int))
     fu, clf = pipe.named_steps["feats"], pipe.named_steps["clf"]
     vec = fu.transformer_list[0][1]
@@ -131,10 +146,13 @@ def main() -> int:
         # the text block is L2-normalised by the vectoriser and the url block
         # is raw. FeatureUnion hstacks them without rescaling either.
         "url_block_normalised": False,
+        # Which url pattern the 12 features above were computed over. The one
+        # thing that distinguishes arm F's export from arm D's.
+        "url_parser": "any_tld" if ANY_TLD else "bare_tlds",
     }
-    (OUT / "model_url.json").write_text(json.dumps(model))
-    mb = (OUT / "model_url.json").stat().st_size / 1e6
-    print(f"model_url.json  {n:,} text features + {len(FEATURES)} url, {mb:.2f} MB")
+    (OUT / MODEL_NAME).write_text(json.dumps(model))
+    mb = (OUT / MODEL_NAME).stat().st_size / 1e6
+    print(f"{MODEL_NAME}  {n:,} text features + {len(FEATURES)} url, {mb:.2f} MB")
     print("url-feature weights:")
     for name, w in zip(FEATURES, coef[n:]):
         print(f"  {name:<22} {w:+.4f}")
@@ -169,40 +187,56 @@ def main() -> int:
         corpus["text"].astype(str).tolist() + probe.tolist() + reps.tolist()
         + OVERRIDE_PROBES))
     probs = pipe.predict_proba(texts)[:, 1]
-    vectors = [[features(t)[k] for k in FEATURES] for t in texts]
+    vectors = [[features(t, any_tld=ANY_TLD)[k] for k in FEATURES] for t in texts]
 
     # Arm E as the real class computes it, not as a reimplementation here, so
     # the Swift override is checked against Python's behaviour rather than
     # against my description of it.
-    armE = StructuralOverride().fit(train["text"], (train["label"] == POS).astype(int))
-    probs_e = armE.predict_proba(texts)[:, 1]
-    cleared = int((probs_e == 0.0).sum())
-    (OUT / "parity_url_scores.json").write_text(json.dumps({
+    payload = {
         "url_feature_names": list(FEATURES),
+        "url_parser": "any_tld" if ANY_TLD else "bare_tlds",
         "texts": texts,
         "probs": [float(p) for p in probs],
-        "probs_override": [float(p) for p in probs_e],
         "url_vectors": vectors,
-    }, ensure_ascii=False))
-    print(f"  arm E (override on): {cleared} of {len(texts):,} rows cleared to p=0")
+    }
+    if ANY_TLD:
+        # No `probs_override`. `StructuralOverride` is arm E, which is arm D
+        # plus the override, and it parses with `data.URL_RE`. Pairing its
+        # probabilities with an arm F export would make the two sides disagree
+        # on exactly the path-decoy rows - where arm D reads `my.gov.au` out
+        # of the path and strict verification wrongly holds - and that
+        # disagreement would present as a Swift port bug rather than as the
+        # arm mismatch it is. The Swift override parity test skips when the
+        # field is absent.
+        print("  arm E not exported: the override is defined over arm D's parser")
+    else:
+        armE = StructuralOverride().fit(
+            train["text"], (train["label"] == POS).astype(int))
+        probs_e = armE.predict_proba(texts)[:, 1]
+        payload["probs_override"] = [float(p) for p in probs_e]
+        print(f"  arm E (override on): {int((probs_e == 0.0).sum())} of "
+              f"{len(texts):,} rows cleared to p=0")
+    (OUT / PARITY_NAME).write_text(json.dumps(payload, ensure_ascii=False))
     withurl = sum(1 for v in vectors if v[FEATURES.index("n_urls")])
-    print(f"parity_url_scores.json {len(texts):,} rows ({withurl:,} carrying a url)")
+    print(f"{PARITY_NAME} {len(texts):,} rows ({withurl:,} carrying a url)")
 
-    # Deploy. The extension loads "model.json" from its own bundle and
-    # `LinearModel` reads format_version 2, so switching arms is a file swap
-    # and needs no Swift change. The override stays off: `StructuralOverride`
-    # defaults to `.off` and the extension does not ask for it.
+    # Deploy. The extension loads "model.json" from its own bundle. Switching
+    # between arm D and arm F IS a file swap, but only because `LinearModel`
+    # now reads `url_parser` and parses to match; before that field existed,
+    # swapping in arm F would have scored its weights against arm D's
+    # features. The override stays off: `StructuralOverride` defaults to
+    # `.off` and the extension does not ask for it.
     synced = 0
     for dest in BUNDLE_COPIES:
         if dest.parent.exists():
-            shutil.copyfile(OUT / "model_url.json", dest)
+            shutil.copyfile(OUT / MODEL_NAME, dest)
             synced += 1
-            print(f"  deployed arm D -> {dest.relative_to(ROOT)}")
+            print(f"  deployed arm {ARM} -> {dest.relative_to(ROOT)}")
     if synced == 0:
         print("  (no Xcode targets found; nothing deployed)")
     else:
-        print(f"  {synced} bundle copies now carry arm D. Rebuild in Xcode to "
-              "put it on the phone.")
+        print(f"  {synced} bundle copies now carry arm {ARM}. Rebuild in Xcode "
+              "to put it on the phone.")
     return 0
 
 

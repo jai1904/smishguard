@@ -2,63 +2,128 @@ import Testing
 import Foundation
 @testable import SmishGuardCore
 
-@Suite("Arm D parity with scikit-learn")
+@Suite("Arm D and arm F parity with scikit-learn")
 struct UrlModelParityTests {
 
-    @Test("arm D probabilities match sklearn, text block plus url block")
-    func armDParity() throws {
-        guard let modelData = Fixtures.load("model_url.json"),
-              let scoreData = Fixtures.load("parity_url_scores.json") else {
-            print("SKIP: artifacts/model_url.json missing - run scripts/export_url_model.py")
-            return
-        }
-        let model = try LinearModel(data: modelData)
-        #expect(model.usesURLFeatures, "model_url.json should carry the url block")
-
-        let fixture = try JSONSerialization.jsonObject(with: scoreData) as! [String: Any]
-        let texts = fixture["texts"] as! [String]
-        let probs = fixture["probs"] as! [Double]
-        let vectors = fixture["url_vectors"] as! [[Double]]
-        #expect(fixture["url_feature_names"] as! [String] == UrlFeatures.names)
-
+    /// What one arm's parity run found. Returned rather than asserted so the
+    /// hybrid control below can demand that the same measurement FAIL.
+    struct ParityResult {
         var maxDelta = 0.0
         var labelDisagreements = 0
         var vectorMismatches = 0
+        var rows = 0
         var worst: [String] = []
+    }
 
+    /// Score every fixture row with `model` and compare against sklearn.
+    ///
+    /// The url vector is checked on the same rows that feed the probability,
+    /// so a failure can be attributed to the features or to the scoring
+    /// rather than to "somewhere" - and it is computed with the MODEL's
+    /// parser, not the default, because that is the thing under test.
+    static func runParity(_ model: LinearModel,
+                          fixture: [String: Any]) -> ParityResult {
+        let texts = fixture["texts"] as! [String]
+        let probs = fixture["probs"] as! [Double]
+        let vectors = fixture["url_vectors"] as! [[Double]]
+        var r = ParityResult()
+        r.rows = texts.count
         for (i, (text, expected)) in zip(texts, probs).enumerated() {
-            // The url vector is checked here too, on the same rows that feed
-            // the probability, so a parity failure can be attributed to the
-            // features or to the scoring rather than to "somewhere".
-            if UrlFeatureExtractor.features(text).vector != vectors[i] {
-                vectorMismatches += 1
-            }
             let got = model.predict(text).probability
+            let vec = UrlFeatureExtractor.features(
+                text, anyTLD: model.urlParser.parsesAnyTLD).vector
+            if vec != vectors[i] { r.vectorMismatches += 1 }
             let delta = abs(got - expected)
-            if delta > maxDelta {
-                maxDelta = delta
-                worst = ["  Δ=\(delta) sklearn=\(expected) swift=\(got)  \(text.prefix(90))"]
+            if delta > r.maxDelta {
+                r.maxDelta = delta
+                r.worst = ["  Δ=\(delta) sklearn=\(expected) swift=\(got)  \(text.prefix(90))"]
             }
             if (got >= 0.5) != (expected >= 0.5) {
-                labelDisagreements += 1
-                if worst.count < 8 {
-                    worst.append("  LABEL sklearn=\(expected) swift=\(got)  \(text.prefix(90))")
+                r.labelDisagreements += 1
+                if r.worst.count < 8 {
+                    r.worst.append("  LABEL sklearn=\(expected) swift=\(got)  \(text.prefix(90))")
                 }
             }
         }
+        return r
+    }
 
+    static func report(_ arm: String, _ r: ParityResult) {
         print("""
-        arm D parity over \(texts.count) rows:
-          max |Δp|            \(maxDelta)
-          label disagreements \(labelDisagreements)
-          url vector mismatch \(vectorMismatches)
+        \(arm) parity over \(r.rows) rows:
+          max |Δp|            \(r.maxDelta)
+          label disagreements \(r.labelDisagreements)
+          url vector mismatch \(r.vectorMismatches)
         """)
-        if !worst.isEmpty { print(worst.joined(separator: "\n")) }
+        if !r.worst.isEmpty { print(r.worst.joined(separator: "\n")) }
+    }
 
-        #expect(vectorMismatches == 0)
-        #expect(labelDisagreements == 0)
+    @Test(arguments: [
+        ("arm D", "model_url.json", "parity_url_scores.json", UrlParser.bareTLDs),
+        ("arm F", "model_url_any_tld.json", "parity_url_any_tld_scores.json", UrlParser.anyTLD),
+    ])
+    func armParity(arm: String, modelFile: String, scoreFile: String,
+                   parser: UrlParser) throws {
+        guard let modelData = Fixtures.load(modelFile),
+              let scoreData = Fixtures.load(scoreFile) else {
+            print("SKIP: artifacts/\(modelFile) missing - run scripts/export_url_model.py")
+            return
+        }
+        let model = try LinearModel(data: modelData)
+        #expect(model.usesURLFeatures, "\(modelFile) should carry the url block")
+        // The export must declare its parser, and declare the right one. Arm
+        // D's predates the field, so an absent value reads as `.bareTLDs`.
+        #expect(model.urlParser == parser,
+                "\(modelFile) declares \(model.urlParser.rawValue), expected \(parser.rawValue)")
+
+        let fixture = try JSONSerialization.jsonObject(with: scoreData) as! [String: Any]
+        #expect(fixture["url_feature_names"] as! [String] == UrlFeatures.names)
+        let r = Self.runParity(model, fixture: fixture)
+        Self.report(arm, r)
+
+        #expect(r.vectorMismatches == 0)
+        #expect(r.labelDisagreements == 0)
         // Same bar the text-only port is held to.
-        #expect(maxDelta < 1e-9, "max |Δp| \(maxDelta) is too large for a port")
+        #expect(r.maxDelta < 1e-9, "max |Δp| \(r.maxDelta) is too large for a port")
+    }
+
+    /// Prove the test above can catch the failure it exists for.
+    ///
+    /// Arm D and arm F are indistinguishable from the model file alone: same
+    /// format version, same 12 feature names, same 34,148-token vocabulary.
+    /// The only thing separating them is `url_parser`. So take arm F's real
+    /// export, flip that one field to `bare_tlds`, and score it against arm
+    /// F's own expected probabilities - which is precisely the hybrid a file
+    /// swap would have produced before the field existed. Feature-vector
+    /// parity cannot see this; only score parity can, and a test that cannot
+    /// fail is not evidence.
+    @Test("a mismatched url_parser is caught, not absorbed")
+    func hybridArmIsDetected() throws {
+        guard let modelData = Fixtures.load("model_url_any_tld.json"),
+              let scoreData = Fixtures.load("parity_url_any_tld_scores.json") else {
+            print("SKIP: artifacts/model_url_any_tld.json missing")
+            return
+        }
+        var raw = try JSONSerialization.jsonObject(with: modelData) as! [String: Any]
+        raw["url_parser"] = UrlParser.bareTLDs.rawValue
+        let hybrid = try LinearModel(
+            data: JSONSerialization.data(withJSONObject: raw))
+        #expect(hybrid.urlParser == .bareTLDs)
+        #expect(hybrid.armDescription == "arm D",
+                "the UI label follows the file, so it would mislabel this too")
+
+        let fixture = try JSONSerialization.jsonObject(with: scoreData) as! [String: Any]
+        let r = Self.runParity(hybrid, fixture: fixture)
+        Self.report("HYBRID (arm F weights, arm D parser)", r)
+
+        // Both failures, stated separately: the probabilities move, and the
+        // vectors stop matching. Either alone would be enough to fail the
+        // real test; the point is that the real test is not vacuous.
+        #expect(r.maxDelta > 1e-3,
+                "scoring arm F's weights with arm D's parser changed nothing, so the parity test above proves nothing either")
+        #expect(r.vectorMismatches > 0)
+        #expect(r.labelDisagreements > 0,
+                "the mismatch should flip verdicts, not just nudge probabilities")
     }
 
     @Test("arm E - the override - matches Python's StructuralOverride")

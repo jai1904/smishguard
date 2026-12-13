@@ -61,7 +61,8 @@ final class MessageFilterExtension: ILMessageFilterExtension {
             log.info("""
             model loaded in \(msSince(t0), format: .fixed(precision: 1), privacy: .public) ms \
             features=\(model.featureCount, privacy: .public) \
-            url_block=\(model.usesURLFeatures, privacy: .public)
+            url_block=\(model.usesURLFeatures, privacy: .public) \
+            arm=\(model.armDescription, privacy: .public)
             """)
             return model
         }

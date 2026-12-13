@@ -117,8 +117,15 @@ struct ContentView: View {
                 if let model {
                     Section {
                         LabeledContent("Features", value: "\(model.featureCount)")
+                        // Derived from the file's `url_parser`, never written
+                        // by hand: arm D and arm F are indistinguishable from
+                        // the model otherwise - same format version, same 12
+                        // feature names, same 34,148 tokens - so this row is
+                        // the only on-device evidence of which one is loaded.
                         LabeledContent("Link features",
-                                       value: model.usesURLFeatures ? "12 (arm D)" : "none (text only)")
+                                       value: model.usesURLFeatures
+                                       ? "12 (\(model.armDescription))"
+                                       : "none (text only)")
                         LabeledContent("Threshold",
                                        value: String(format: "%.2f", LinearModel.defaultThreshold))
                         LabeledContent("Runs", value: "fully on device")

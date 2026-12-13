@@ -32,18 +32,34 @@ struct AustralianProbeTests {
         ("benign personal","hey running 10 late, grab us a table?", false),
     ]
 
-    @Test("probe: 2026 Australian messages, both arms")
+    @Test("probe: 2026 Australian messages, every exported arm")
     func probe() throws {
-        guard let armAData = Fixtures.load("model.json") else {
-            print("SKIP: artifacts/model.json missing - run scripts/export_linear_model.py")
+        // One column per exported arm. Arm A is the corpus-era text-only
+        // artifact, arm D the url block over `data.URL_RE`, arm F the same 12
+        // features over `URL_RE_ANY_TLD`. D and F are optional so the suite
+        // still runs from a checkout that has only ever exported arm A.
+        let wanted: [(String, String)] = [
+            ("arm A", "model.json"),
+            ("arm D", "model_url.json"),
+            ("arm F", "model_url_any_tld.json"),
+        ]
+        var arms: [(name: String, model: LinearModel)] = []
+        for (name, file) in wanted {
+            guard let data = Fixtures.load(file) else { continue }
+            arms.append((name, try LinearModel(data: data)))
+        }
+        guard !arms.isEmpty else {
+            print("SKIP: no model exported - run scripts/export_linear_model.py")
             return
         }
-        let armA = try LinearModel(data: armAData)
-        // Arm D is optional so the suite still runs from a clean checkout that
-        // has only ever exported the text-only arm.
-        let armD = try Fixtures.load("model_url.json").map { try LinearModel(data: $0) }
+        // The label comes from the file, so a mislabelled column would mean a
+        // mislabelled phone. Check it here rather than trusting the filename.
+        for a in arms where a.model.usesURLFeatures {
+            #expect(a.model.armDescription == a.name,
+                    "\(a.name)'s export calls itself \(a.model.armDescription)")
+        }
 
-        var correctA = 0, correctD = 0
+        var correct = [Int](repeating: 0, count: arms.count)
         var lines: [String] = []
         // Padded in Swift, not with %-16@: Foundation ignores a width on an
         // object conversion, so the first column came out ragged.
@@ -51,53 +67,51 @@ struct AustralianProbeTests {
             s.padding(toLength: max(width, s.count), withPad: " ", startingAt: 0)
         }
         for (category, text, truth) in Self.probes {
-            let a = armA.predict(text, threshold: LinearModel.defaultThreshold)
-            if a.isMalicious == truth { correctA += 1 }
-
-            var dCell = "        -"
-            var why = ""
-            if let armD {
-                let d = armD.predict(text, threshold: LinearModel.defaultThreshold,
-                                     explain: true)
-                if d.isMalicious == truth { correctD += 1 }
-                dCell = String(format: "%@ %.3f", d.isMalicious == truth ? "ok  " : "MISS",
-                               d.probability)
-                // Only where the arms disagree, because that is the only place
-                // the deploy changes an outcome rather than a margin. Report
-                // which url features fired, not the top positive weights: on a
-                // message arm D *allowed*, the words pushing the score up are
-                // exactly what did not decide it.
-                if d.isMalicious != a.isMalicious {
-                    let u = UrlFeatureExtractor.features(text)
+            var row = cell(category, 17) + (truth ? "scam  " : "ham   ")
+            var verdicts: [Bool] = []
+            for (i, a) in arms.enumerated() {
+                let p = a.model.predict(text, threshold: LinearModel.defaultThreshold)
+                if p.isMalicious == truth { correct[i] += 1 }
+                verdicts.append(p.isMalicious)
+                row += String(format: "%@ %.3f   ",
+                              p.isMalicious == truth ? "ok  " : "MISS", p.probability)
+            }
+            // Only where the arms disagree, because that is the only place a
+            // deploy changes an outcome rather than a margin. Report which url
+            // features fired, not the top positive weights: on a message an
+            // arm *allowed*, the words pushing the score up are exactly what
+            // did not decide it. Each arm's own parser, or the fired list
+            // would describe a configuration nothing is running.
+            if Set(verdicts).count > 1 {
+                for a in arms where a.model.usesURLFeatures {
+                    let u = UrlFeatureExtractor.features(
+                        text, anyTLD: a.model.urlParser.parsesAnyTLD)
                     let fired = zip(UrlFeatures.names, u.vector)
                         .filter { $0.1 != 0 }
                         .map { String(format: "%@=%.0f", $0.0, $0.1) }
-                    why = "\n" + cell("", 17) + "arm D url features: "
+                    row += "\n" + cell("", 17) + "\(a.name) url features: "
                         + (fired.isEmpty ? "none fired - no host extracted"
                                          : fired.joined(separator: ", "))
                 }
             }
-            lines.append(cell(category, 17)
-                         + (truth ? "scam  " : "ham   ")
-                         + String(format: "%@ %.3f    ", a.isMalicious == truth ? "ok  " : "MISS",
-                                  a.probability)
-                         + dCell + why)
+            lines.append(row)
         }
 
-        let dSummary = armD == nil
-            ? "arm D not exported"
-            : "\(correctD)/\(Self.probes.count) correct"
+        let header = cell("category", 17) + "truth "
+            + arms.map { cell($0.name, 12) }.joined()
+        let summary = zip(arms, correct)
+            .map { "\($0.0.name): \($0.1)/\(Self.probes.count) correct" }
+            .joined(separator: "   ")
         print("""
 
         ===== Australian threat-model probe =====
-        category         truth arm A        arm D
+        \(header)
         \(lines.joined(separator: "\n"))
         -----------------------------------------
-        arm A (text only, 23,034 features): \(correctA)/\(Self.probes.count) correct
-        arm D (+ url features, in the bundles): \(dSummary)
-        Threshold \(LinearModel.defaultThreshold) on both. Not a metric; a reality
-        check. Watch the margins, not the count. Arm D is what a phone rebuilt
-        after 2026-12-13 prints; arm A is what one built before it prints.
+        \(summary)
+        Threshold \(LinearModel.defaultThreshold) on every arm. Not a metric; a
+        reality check. Watch the margins, not the count. The column matching
+        the bundles' `url_parser` is what a rebuilt phone prints.
         """)
     }
 }
