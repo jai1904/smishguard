@@ -66,7 +66,7 @@ the point estimate a long way:
 
 | arm | caught | recall | 95% CI |
 |---|---:|---:|---|
-| SHIPPED artifact (artifacts/model.json) | 170/184 | 92.4% | 87.6% – 95.4% |
+| artifacts/model.json (on the phone until 2026-12-14) | 170/184 | 92.4% | 87.6% – 95.4% |
 | A. corpus only (shipped recipe) | 163/184 | 88.6% | 83.2% – 92.4% |
 | B. + real benign SMS | 43/184 | 23.4% | 17.8% – 30.0% |
 | C. + benign + modern malicious | 178/184 | 96.7% | 93.1% – 98.5% |
@@ -96,7 +96,7 @@ it does not say they add any.
 
 | arm | flags of the 58 legitimate AU messages |
 |---|---:|
-| SHIPPED artifact (artifacts/model.json) | 84.5% |
+| artifacts/model.json (on the phone until 2026-12-14) | 84.5% |
 | A. corpus only (shipped recipe) | 81.0% |
 | B. + real benign SMS | 6.9% |
 | C. + benign + modern malicious | 48.3% |
@@ -156,7 +156,7 @@ anywhere in training - is the conservative figure:
 
 | arm | recall, all 192 | recall, clean subset |
 |---|---:|---:|
-| SHIPPED artifact (artifacts/model.json) | 92.4% | 92.7% |
+| artifacts/model.json (on the phone until 2026-12-14) | 92.4% | 92.7% |
 | A. corpus only (shipped recipe) | 88.6% | 89.6% |
 | B. + real benign SMS | 23.4% | 23.2% |
 | C. + benign + modern malicious | 96.7% | 97.0% |
@@ -180,7 +180,7 @@ the mean probability shift and flip count alongside it:
 
 | arm | recall | stripped | delta | mean abs dp | max dp | decisions flipped |
 |---|---:|---:|---:|---:|---:|---:|
-| SHIPPED artifact (artifacts/model.json) | 92.4% | 92.9% | +0.5 pp | 0.0013 | 0.039 | 1 |
+| artifacts/model.json (on the phone until 2026-12-14) | 92.4% | 92.9% | +0.5 pp | 0.0013 | 0.039 | 1 |
 | A. corpus only (shipped recipe) | 88.6% | 88.6% | +0.0 pp | 0.0017 | 0.048 | 0 |
 | B. + real benign SMS | 23.4% | 23.4% | +0.0 pp | 0.0029 | 0.110 | 0 |
 | C. + benign + modern malicious | 96.7% | 96.7% | +0.0 pp | 0.0035 | 0.110 | 0 |

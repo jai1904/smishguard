@@ -103,7 +103,8 @@ def main() -> int:
     D = build_with_url_features().fit(train["text"], y)
     au_txt = au["text"].tolist()
     models = {
-        "SHIPPED artifact": np.asarray(score_shipped(au_txt)) >= THR,
+        # Was on the phone until 2026-12-14; arm D replaced it.
+        "artifacts/model.json (ex-shipped)": np.asarray(score_shipped(au_txt)) >= THR,
         "C (+ modern malicious)": C.predict_proba(au_txt)[:, 1] >= THR,
         "D (+ URL features)": D.predict_proba(au_txt)[:, 1] >= THR,
     }

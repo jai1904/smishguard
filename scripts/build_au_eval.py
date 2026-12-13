@@ -157,7 +157,12 @@ def main() -> int:
             ("E. D + verified-brand override", train_c, "override")]
     mk = {"text": build, "url": build_with_url_features, "override": StructuralOverride}
     scored = {}
-    SHIPPED = "SHIPPED artifact (artifacts/model.json)"
+    # Named for what it is, not for where it used to run. This artifact was
+    # on the phone until 2026-12-14; arm D (artifacts/model_url.json) is now,
+    # and its rows are below under their own name. Calling this one "SHIPPED"
+    # after that date would repeat the mistake this report exists to correct -
+    # see the arm-A-is-not-the-shipped-artifact note further down.
+    SHIPPED = "artifacts/model.json (on the phone until 2026-12-14)"
     sp = score_shipped(au_phish["text"].tolist())
     scored[SHIPPED] = {"p": sp, "p_stripped": score_shipped(
         au_phish["text"].map(strip_digits).tolist()),

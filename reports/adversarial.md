@@ -11,6 +11,16 @@ observed there** - which matters, because the median real homoglyph message
 substitutes exactly one word, and an operator that mutated every word would
 measure an attack nobody is mounting.
 
+> **What "SHIPPED" means here, as of 2026-12-14.** Every row and
+> sentence below labelled SHIPPED or "the shipped model" is
+> `artifacts/model.json`: the text-only export that ran on the phone
+> until 2026-12-14. **Arm D (`artifacts/model_url.json`) is what the
+> phone runs now**, and its rows appear under `D (+ URL features)`.
+> The label is kept because it is the model those measurements were
+> taken on, not because it is still deployed - and because arm A is a
+> different object again, the same recipe refit on an 80% split, which
+> `reports/au_eval.md` scores 4 points apart from this artifact.
+
 ## 1. The operators, and the evidence for each
 
 Counted per **campaign**, not per message. The corpus is bulk SMS: one

@@ -24,9 +24,9 @@ right test at this n:
 
 | model | split | flagged when true | when false | p |
 |---|---|---|---|---:|
-| SHIPPED artifact | names any allowlisted brand | 25/32 = 78.1% | 23/26 = 88.5% | 0.487 |
-| SHIPPED artifact | names an Australian brand | 13/14 = 92.9% | 35/44 = 79.5% | 0.424 |
-| SHIPPED artifact | contains a link | 26/26 = 100.0% | 22/32 = 68.8% | 0.00134 |
+| artifacts/model.json (ex-shipped) | names any allowlisted brand | 25/32 = 78.1% | 23/26 = 88.5% | 0.487 |
+| artifacts/model.json (ex-shipped) | names an Australian brand | 13/14 = 92.9% | 35/44 = 79.5% | 0.424 |
+| artifacts/model.json (ex-shipped) | contains a link | 26/26 = 100.0% | 22/32 = 68.8% | 0.00134 |
 | C (+ modern malicious) | names any allowlisted brand | 18/32 = 56.2% | 10/26 = 38.5% | 0.198 |
 | C (+ modern malicious) | names an Australian brand | 7/14 = 50.0% | 21/44 = 47.7% | 1 |
 | C (+ modern malicious) | contains a link | 22/26 = 84.6% | 6/32 = 18.8% | 7.96e-07 |
