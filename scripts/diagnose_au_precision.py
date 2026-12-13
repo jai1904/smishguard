@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import collections
 import importlib.util
+import json
 import math
 import re
 import sys
@@ -34,6 +35,31 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Sender-brand tokens -> category labels. The acquitting features this report
+# ranks are the brands the benign class is made of, and that class is one
+# corpus owner's received SMS, so printing them names that person's telco and
+# bank. The
+# map lives under data/raw/ (gitignored) with the rest of the private corpus;
+# the coefficients and document counts are published unchanged, because what
+# the finding needs is that three mobile networks and a bank carry strong
+# benign weight and appear in none of the Australian false positives - not
+# which ones they are.
+#
+# Absent, this script ABORTS rather than falling back to printing the names.
+# A privacy default that depends on a file being present is not a default.
+BRAND_LABELS = ROOT / "data/raw/personal/brand_labels.json"
+
+
+def _brand_labels():
+    if not BRAND_LABELS.exists():
+        raise SystemExit(
+            f"{BRAND_LABELS} is missing. It maps the private corpus's sender\n"
+            "brands to category labels; without it this report would name them.\n"
+            "See the docstring in this file."
+        )
+    d = json.loads(BRAND_LABELS.read_text())
+    return d["labels"], d["india_probe_tokens"]
 sys.path.insert(0, str(ROOT / "src"))
 
 _spec = importlib.util.spec_from_file_location("rx", ROOT / "scripts/retrain_experiments.py")
@@ -86,6 +112,12 @@ def fisher(a: int, b: int, c: int, d: int) -> float:
 def main() -> int:
     L: list[str] = []
     w = L.append
+
+    LABELS, IND_PROBE = _brand_labels()
+
+    def shown(feat: str) -> str:
+        """What the report prints for a feature: a label for a brand token."""
+        return LABELS.get(feat, feat)
 
     priv = rx.add_semantic_groups(rx.load_private())
     au = priv[priv["au"]]
@@ -301,17 +333,28 @@ def main() -> int:
     _negs = sorted(ch.items(), key=lambda kv: kv[1])[:18]
     for feat, tot in _negs:
         jj = _ix[feat]
-        w(f"| `{feat}` | {coef[jj]:+.2f} | {tot/nh:+.4f} | {sh[feat]} | {sf.get(feat, 0)} |")
+        w(f"| `{shown(feat)}` | {coef[jj]:+.2f} | {tot/nh:+.4f} | {sh[feat]} | "
+          f"{sf.get(feat, 0)} |")
     w("")
+    w("The brand tokens are shown as category labels. They are the senders the")
+    w("benign class is made of, and that class is the corpus owner's received")
+    w("SMS, so naming them would name that person's telco and bank; the mapping")
+    w("is gitignored")
+    w("with the corpus. Every coefficient and count is the real one.\n")
     _zero = [f for f, _ in _negs if sf.get(f, 0) == 0]
     INDIAN_NEG = [f for f in _zero
-                  if f in {"vi", "airtel", "jio", "otp", "hdfc", "hdfc bank",
-                           "bit ly", "bit", "ly", "https bit", "bank"}]
+                  if f in LABELS or f in {"otp", "bit ly", "bit", "ly",
+                                          "https bit", "bank"}]
     w(f"{len(_zero)} of those {len(_negs)} appear in **none** of the {nf} false positives: "
-      + ", ".join(f"`{f}`" for f in _zero) + ".")
+      + ", ".join(f"`{shown(f)}`" for f in _zero) + ".")
     _short = [f for f in _zero if f in {"bit ly", "bit", "ly", "https bit"}]
-    w("And they are not generic benign words. `vi`, `airtel` and `jio` are")
-    w("Indian mobile networks; `hdfc` is an Indian bank; `otp` is the")
+    _telco = sorted(l for f, l in LABELS.items() if f in _zero and "telco" in l)
+    _bankl = sorted({l.split(",")[0] for f, l in LABELS.items()
+                     if f in _zero and "bank" in l})
+    w("And they are not generic benign words. "
+      f"{', '.join('`'+t+'`' for t in _telco)} are")
+    w(f"Indian mobile networks; {', '.join('`'+b+'`' for b in _bankl)} is an Indian bank; "
+      "`otp` is the")
     w("one-time-password vocabulary of Indian transactional SMS; and "
       f"{len(_short)} of")
     w(f"the {len(_zero)} ({', '.join('`'+f+'`' for f in _short)}) are one URL")
@@ -334,7 +377,7 @@ def main() -> int:
         r"|stop|reply|call\s+us|contact\s+us|contact|call|text)\b", re.I)
     URLSTRIP_RX = re.compile(
         r"(?:https?://\S+|www\.\S+|\b[a-z0-9-]{2,}\.(?:com|au|org|net|co)\b\S*)", re.I)
-    IND_TOK = "Vi Airtel Jio OTP HDFC Bank bit.ly"
+    IND_TOK = IND_PROBE
     AUS_TOK = "ANZ CommBank Telstra Optus myGov Medicare AusPost"
     NOUN_TOK = "table garden window pencil carpet basket ladder"
     _p0 = C.predict_proba(fps)[:, 1]
@@ -477,7 +520,7 @@ def main() -> int:
     w(f"   {len(p_tr):,} by sender format, with UPI or Aadhaar references in {_ind:,}")
     w(f"   of them and none at all in the Australian {len(au)}.")
     w("2. So the model learned its *acquitting* features from Indian senders:")
-    w("   " + ", ".join(f"`{t}`" for t in INDIAN_NEG) + ".")
+    w("   " + ", ".join(f"`{shown(t)}`" for t in INDIAN_NEG) + ".")
     w("   That is the negative evidence in section 2, and an Australian")
     w("   institution satisfies none of it: seven Australian brand names are")
     w("   worth almost nothing where seven Indian ones acquit every message.")

@@ -594,9 +594,15 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       2/22 for length-matched random nouns. So the mechanism is missing
       *acquittal*, not present incrimination: 12 of the 18 strongest
       benign features in the held-out ham appear in **none** of the 22 —
-      `vi`, `airtel`, `jio`, `otp`, `hdfc bank`, and four variants of
-      `bit.ly`, which this model treats as a **benign** feature (-3.28)
-      because the legitimate senders it learned from route through it.
+      three Indian mobile networks, an Indian bank, `otp`, and four
+      variants of `bit.ly`, which this model treats as a **benign**
+      feature (-3.28) because the legitimate senders it learned from
+      route through it. (The report shows those brands as `telco A` /
+      `bank A`: they are the senders the benign class is made of, and
+      that class is the corpus owner's received SMS, so naming them
+      names that person's telco and bank. Coefficients and counts are
+      published
+      unchanged.)
       70.1% of those 4,196 come from TRAI-format Indian sender IDs, so the
       model's idea of a real institution is an Indian one: naming seven
       Australian institutions is worth -0.67 and clears 4/22, where seven

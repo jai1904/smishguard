@@ -127,27 +127,33 @@ messages carry and the Australian ones do not. Sorting the other way:
 | token | coef | mean contribution, the 678 correct | in n of 678 | in n of the 22 FPs |
 |---|---:|---:|---:|---:|
 | `in` | -4.48 | -0.1332 | 265 | 6 |
-| `vi` | -4.08 | -0.0995 | 128 | 0 |
+| `telco A` | -4.08 | -0.0995 | 128 | 0 |
 | `bit ly` | -3.28 | -0.0810 | 149 | 0 |
 | `bit` | -3.03 | -0.0742 | 150 | 0 |
-| `airtel` | -3.11 | -0.0677 | 68 | 0 |
+| `telco B` | -3.11 | -0.0677 | 68 | 0 |
 | `get` | -2.88 | -0.0676 | 186 | 2 |
 | `otp` | -4.39 | -0.0601 | 63 | 0 |
 | `ly` | -2.37 | -0.0585 | 149 | 0 |
 | `click` | -2.14 | -0.0575 | 181 | 3 |
-| `jio` | -3.16 | -0.0565 | 81 | 0 |
+| `telco C` | -3.16 | -0.0565 | 81 | 0 |
 | `https bit` | -2.49 | -0.0556 | 106 | 0 |
 | `hi` | -2.79 | -0.0522 | 122 | 5 |
 | `bank` | -4.13 | -0.0469 | 67 | 0 |
 | `with` | -1.63 | -0.0464 | 246 | 4 |
 | `on` | -2.19 | -0.0441 | 206 | 9 |
 | `click https` | -1.61 | -0.0333 | 107 | 0 |
-| `hdfc` | -3.15 | -0.0329 | 53 | 0 |
-| `hdfc bank` | -3.11 | -0.0326 | 53 | 0 |
+| `bank A` | -3.15 | -0.0329 | 53 | 0 |
+| `bank A, bigram` | -3.11 | -0.0326 | 53 | 0 |
 
-12 of those 18 appear in **none** of the 22 false positives: `vi`, `bit ly`, `bit`, `airtel`, `otp`, `ly`, `jio`, `https bit`, `bank`, `click https`, `hdfc`, `hdfc bank`.
-And they are not generic benign words. `vi`, `airtel` and `jio` are
-Indian mobile networks; `hdfc` is an Indian bank; `otp` is the
+The brand tokens are shown as category labels. They are the senders the
+benign class is made of, and that class is the corpus owner's received
+SMS, so naming them would name that person's telco and bank; the mapping
+is gitignored
+with the corpus. Every coefficient and count is the real one.
+
+12 of those 18 appear in **none** of the 22 false positives: `telco A`, `bit ly`, `bit`, `telco B`, `otp`, `ly`, `telco C`, `https bit`, `bank`, `click https`, `bank A`, `bank A, bigram`.
+And they are not generic benign words. `telco A`, `telco B`, `telco C` are
+Indian mobile networks; `bank A` is an Indian bank; `otp` is the
 one-time-password vocabulary of Indian transactional SMS; and 4 of
 the 12 (`bit ly`, `bit`, `ly`, `https bit`) are one URL
 shortener, the one Indian senders route through. That last is worth
@@ -263,7 +269,7 @@ So the chain is complete, and every link is measured:
    4,196 by sender format, with UPI or Aadhaar references in 265
    of them and none at all in the Australian 58.
 2. So the model learned its *acquitting* features from Indian senders:
-   `vi`, `bit ly`, `bit`, `airtel`, `otp`, `ly`, `jio`, `https bit`, `bank`, `hdfc`, `hdfc bank`.
+   `telco A`, `bit ly`, `bit`, `telco B`, `otp`, `ly`, `telco C`, `https bit`, `bank`, `bank A`, `bank A, bigram`.
    That is the negative evidence in section 2, and an Australian
    institution satisfies none of it: seven Australian brand names are
    worth almost nothing where seven Indian ones acquit every message.
