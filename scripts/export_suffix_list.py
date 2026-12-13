@@ -229,6 +229,14 @@ enum BrandData {{
     from smishguard.data import dedup, load_all
     from smishguard.urlfeat import FEATURES, features, hosts
 
+    def rx_ncsu():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "rx", ROOT / "scripts/retrain_experiments.py")
+        rx = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rx)
+        return rx.load_ncsu()
+
     # The public corpora are 2012-era UK spam and ham, and the brand table is
     # mostly Australian, so they contain no strictly-verified message at all -
     # 0 of 9,130. The one feature the override acts on would go untested. These
@@ -290,8 +298,46 @@ enum BrandData {{
         "AusPost: track https://user:pw@auspost.com.au.evil.ru/t",
         "ANZ https://anz.com.au:8443@203.0.113.9/x",
     ]
+    # ICU and Python do not have to agree on `\b` and `\w`, and BRAND_RE,
+    # CONFUSABLE and URL_RE all depend on `\b`. The public corpora are
+    # mostly-ASCII 2012 UK text, so they cannot exercise that: the characters
+    # at risk - zero-width joiners, combining marks, soft hyphens, Cyrillic
+    # lookalikes - only appear in the NC State corpus and in what the
+    # adversarial operators produce. Both go in.
+    UNICODE_EDGE = [
+        "AusPost\u200c deIivery https://auspost.com.au/t",       # ZWNJ
+        "AusPost\u200d deIivery https://auspost.com.au/t",       # ZWJ
+        "AusPo\u0301st deIivery https://auspost.com.au/t",       # combining acute
+        "CommBank\u00ad verify https://commbank.com.au/x",       # soft hyphen
+        "\u0410NZ confirm https://anz.com.au/x",                 # Cyrillic A
+        "mygov deIivery https://my.gov.au/x\u200b",              # ZWSP
+        "\u0410\u0423\u0421 deIivery auspost.com.au/t",          # all-Cyrillic word
+    ]
+
+    from smishguard import adversarial as adv
+    OPERATORS = [adv.homoglyph_ascii, adv.homoglyph_script,
+                 adv.homoglyph_script_max, adv.pad_whitespace,
+                 adv.route_suffix, adv.tld_swap, adv.homoglyph_prose_and_tld]
+
     corpus = dedup(load_all())
-    texts = corpus["text"].astype(str).tolist() + PROBES
+    texts = corpus["text"].astype(str).tolist() + PROBES + UNICODE_EDGE
+
+    # NC State is MIT-licensed and artifacts/ is gitignored, so its text may
+    # go in the fixture. One representative per campaign keeps it to a few
+    # thousand rows, and every operator is applied to each - that is the
+    # population the harness actually perturbs.
+    try:
+        ncsu = rx_ncsu()
+    except Exception as exc:  # pragma: no cover - corpus is gitignored
+        print(f"  NC State unavailable ({exc}); fixture covers public corpus only")
+        ncsu = None
+    if ncsu is not None:
+        reps = (ncsu.groupby("campaign")["text"].first().astype(str).tolist())
+        texts += reps
+        for op in OPERATORS:
+            texts += [op(t) for t in reps]
+        print(f"  + {len(reps):,} NC State campaign representatives, "
+              f"x{len(OPERATORS)} operators")
     rows = [{"text": t, "hosts": hosts(t),
              "vector": [features(t)[k] for k in FEATURES]} for t in texts]
     (ARTIFACTS / "parity_urlfeat.json").write_text(

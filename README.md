@@ -435,8 +435,16 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       to CommBank is not a thing you can count dots to answer, and the
       extension never goes to the network. The list is now compiled in
       (MPL-2.0, 7,315 rules including 444 punycode forms the Python side gets
-      for free from IDNA decoding), with parity asserted over 9,165 rows: **0
-      host mismatches, 0 feature-vector mismatches**. Two defects surfaced,
+      for free from IDNA decoding), with parity asserted over **35,804
+      rows**: the public corpus, every NC State campaign representative under
+      all seven adversarial operators, and zero-width/combining/Cyrillic edge
+      cases — **0 host mismatches, 0 feature-vector mismatches**. That last
+      population is the one that matters: ICU and Python need not agree on
+      `\b`, and `BRAND_RE`, `CONFUSABLE` and `URL_RE` all depend on it, so
+      mostly-ASCII 2012 text could never have tested it. **The device is
+      unchanged so far** — it still runs the text-only artifact at 82.8%
+      Australian false positives. Scoring the URL features on-device, and the
+      override, are not wired in yet. Two defects surfaced,
       neither findable from the data. (1) **The override could be cleared on
       an attacker's link.** `https://commbank.com.au@evil.ru/login` read as
       host `commbank.com.au` because host characters stop at `@`, so strict
