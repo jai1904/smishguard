@@ -464,9 +464,15 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       34.5% Australian false positives. First-call cost on hardware, which
       had never been measured: **44 ms** to load the 2.07 MB model and
       **7 ms** for the first score carrying a link — the one that builds
-      7,315 public-suffix rules and compiles 66 brand regexes. Upper bounds,
-      since an Xcode Run build is Debug by default, and from the app target;
-      the extension's own log lines have not been read yet. Arm E was declined
+      7,315 public-suffix rules and compiles 66 brand regexes; **1.8–2 ms**
+      a message after that, so the tables are paid once. Upper bounds, since
+      an Xcode Run build is Debug by default, and from the app target; the
+      extension's own log lines have not been read yet. The device also
+      reproduces the Mac's arm D score exactly on the toll lure — 0.996
+      against 0.996 in the probe suite, where the pre-deploy build scored
+      0.503 — which exercises the whole path including the public-suffix
+      parse. It does not test Unicode on device: all four in-app samples are
+      ASCII, so an ICU difference between iOS and macOS would not show here. Arm E was declined
       despite 22.4%, because it scores §4's vishing probe at 0.0000 where D
       scores it 0.8341: its override trades Australian precision for a live
       bypass rather than a hypothetical one. Two defects surfaced,

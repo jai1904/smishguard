@@ -40,7 +40,9 @@ final class MessageFilterExtension: ILMessageFilterExtension {
     /// on a physical iPhone: 44 ms to load the model, 7 ms for the first
     /// score with a link, which is both lazy tables and the dot product. An
     /// Xcode Run build is Debug unless the scheme says otherwise, so treat
-    /// those as upper bounds. This extension logs its own equivalents and
+    /// those as upper bounds. Steady state after that is 1.8-2 ms a message,
+    /// so the lazy tables are paid once and the per-message cost is the dot
+    /// product, as intended. This extension logs its own equivalents and
     /// they have NOT been read yet - a different process, with a tighter
     /// memory limit, so the app's 51 ms is an indication and not this
     /// target's number.
