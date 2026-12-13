@@ -156,10 +156,13 @@ def test_any_tld_rejects_dotted_tokens_that_are_not_domains(text):
 
 
 def test_any_tld_finds_every_host_arm_d_finds():
-    """The invariant that matters for a strictly-wider pattern.
+    """Arm F does not lose a host arm D was already finding.
 
-    Asserted over all 18,725 real messages when the arm was built; these are
-    the shapes that invariant covers, kept runnable without the corpora.
+    Checked over all 18,725 real messages when the arm was built - 0 failures
+    - and these are the shapes that check covers, kept runnable without the
+    corpora. It is a property of this data, not of the patterns: the test
+    below shows the subset relation failing by design on a path decoy, where
+    arm D's host is a path segment arm F correctly declines to report.
     """
     for text in [
         "AusPost: track at https://auspost.com.au/track",
@@ -170,3 +173,41 @@ def test_any_tld_finds_every_host_arm_d_finds():
         "verify at http://203.0.113.5/login",
     ]:
         assert set(hosts(text)).issubset(set(hosts(text, any_tld=True))), text
+
+
+def test_any_tld_corrects_a_path_decoy_arm_d_reads_as_the_host():
+    """The `.co` swap does not merely blind arm D - it can invert its verdict.
+
+    `data.URL_RE`'s bare branch stops at the first TLD it knows. Given
+    `attacker.co/my.gov.au/verify` it cannot match `.co`, so it matches
+    `my.gov.au` instead - a path segment, not the authority - and arm D
+    reports the government domain as the host. `brand_verified` and
+    `brand_verified_strict` both fire, worth -0.61 and -0.82 in the deployed
+    model, and under arm E the override would have cleared the message while
+    the browser went to the attacker's domain.
+
+    Found by asserting a subset invariant over the parity fixture, whose
+    adversarial rows apply the swap to every campaign. Prevalence of the flip
+    in the non-Australian NC State corpus: 0 of 3,145 campaigns, because it
+    needs a brand's genuine domain sitting in the path. The rows that exposed
+    it belong to the held-out Australian set, so they are not quoted and
+    nothing was measured on them - the strings below are synthetic, and arm F
+    was chosen beforehand from training-split evidence only.
+    """
+    for text, decoy, real in [
+        ("myGov: action needed, open phish-example.co/my.gov.au/verify",
+         "my.gov.au", "phish-example.co"),
+        ("ATO notice: pay at not-the-ato.co/ato.gov.au/pay",
+         "ato.gov.au", "not-the-ato.co"),
+        ("AusPost: reschedule at parcel-decoy.co/auspost.com.au/track",
+         "auspost.com.au", "parcel-decoy.co"),
+    ]:
+        assert hosts(text) == [decoy], f"arm D should still misread: {text}"
+        assert hosts(text, any_tld=True) == [real], text
+        d = features(text)
+        assert d["brand_verified"] == 1.0, text
+        assert d[STRICT] == 1.0, text
+        f = features(text, any_tld=True)
+        assert f["brand_verified"] == 0.0, text
+        assert f[STRICT] == 0.0, text
+        assert f["brand_mismatch"] == 1.0, text

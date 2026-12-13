@@ -375,11 +375,12 @@ matched by nothing and all 12 structural features read zero:
 **Under the `.co` variant the URL features are worth -6.9 points, not
 +6.6: arm D lands 6.9 points BELOW the arm that never had them**
 (76 campaigns decided differently, 66 caught only by C, p = 2.96e-11),
-and nominally 3.1 points below the 2012-era artifact the phone is
-still running - but that second comparison does NOT reach significance
+and nominally 3.1 points below the 2012-era artifact, which the phone
+ran until arm D was deployed - but that second comparison does NOT reach significance
 (161 campaigns decided differently, 93 caught only by the shipped
 model, 68 only by D, p = 0.0582), so the claim this report makes is the
-reversal against arm C and not a regression against the phone.
+reversal against arm C and not a regression against the corpus-era
+artifact.
 Which TLD is worse depends on which model is reading. Against a bag of
 words `.ru` is worse (25.3% against 81.7% for the shipped vocabulary), because
 `ru` carries its own weight and `co` carries almost none. Against a model
@@ -526,15 +527,42 @@ arm D - the one place it is worse, and the trade is a fixed 0.5 against a
 hole 11.7 points deep that the attacker opens for the price of a
 domain.
 
-What the attack actually reaches is the number that matters: **69.9% of NC
-State training campaigns that have a parsed host at all** (1,720 of 2,459)
-lose it to this swap, because 77.9% of them are on `.com`. So the remaining
-option is the one this report called a decision rather than a patch - give
-`urlfeat` its own URL regex, independent of `data.URL_RE`, which has to stay
-frozen because it decides `has_url`, `mask()` and the dedup and campaign keys
-counted with here. That is a new arm and a full re-measure, including whether
-Australian false positives move: 26.68% of the private benign rows would
-start presenting a parsed host where they now present none.
+What the attack reaches, for scale: **69.9% of NC State training campaigns
+that have a parsed host at all** (1,720 of 2,459) lose it to this swap,
+because 77.9% of them are on `.com`. That is the hole arm F closes.
+
+The risk in closing it was always on the benign side, and it is not small:
+**27.2% of the private real-SMS rows** (1,706 of 6,266) go from
+presenting no parsed host to presenting one, so every url weight is refitted
+against a different benign world. An earlier version of this section stated
+that exposure as a reason the arm would need a full re-measure before being
+believed. It got one, and the answer is above: Australian false positives
+did not move at all.
+
+**A second mechanism, found after the arm was built.** The swap does not only
+blind arm D - it can invert it. `data.URL_RE`'s bare branch stops at the
+first TLD it knows, so in `attacker.co/my.gov.au/verify` it cannot match
+`.co` and matches `my.gov.au` instead. That is a path segment, not the
+authority, and arm D reports the government domain as the host:
+`brand_verified` (-0.61) and `brand_verified_strict`
+(-0.82) both fire, and under arm E the override would have
+cleared the message outright while the browser went to the attacker. Arm F
+reads the authority and calls it a mismatch.
+
+Provenance and prevalence, because this one needs both. It was not found in
+the data and it did not inform the choice of arm: arm F was designed, built
+and measured first, and the decoy surfaced afterwards from an invariant
+asserted over the Swift parity fixture, whose adversarial rows apply the
+swap to every campaign. The rows that failed that invariant belong to the
+held-out Australian set. Measured, the flip fires on **0 of the 3,145
+non-Australian campaigns** - it needs a brand's genuine domain sitting in
+the path, which bulk phishing does not usually bother with - and on 1 of
+the 184 held-out Australian ones. So the mechanism is real and
+demonstrable on synthetic probes (`tests/test_urlfeat.py`,
+`UrlFeatureTests.swift`, both on invented hostnames), and its measured rate
+outside the held-out set is zero. It is a reason the deployed arm should
+parse the host rather than a quantified risk, and the recall figures above
+owe it nothing.
 
 Prevalence of the shape in natural text, unattacked: 2.16% of NC State
 campaigns (72 of 3,329) and 0.60% of the public corpus carry a registrable
@@ -557,8 +585,11 @@ The floor all of this descends toward, for the shipped model: a substituted
 character makes the whole token unknown to the vectoriser, so it contributes
 nothing. Substitute everything and no token survives, and the score is the
 intercept alone - **p = 0.1837**, below the 0.50 threshold. The on-device
-model has no character-level defence whatsoever: `confusable_word` was never
-ported to Swift, because none of `urlfeat` was.
+*vectoriser* has no character-level defence whatsoever, on the Mac or the
+phone. `confusable_word` is the one character-level feature there is, and
+since arm D it does run on device - all 12 url features are ported and
+checked against Python over 42,474 rows - but section 2 above measures what
+it covers: one substitution shape, and nothing else.
 
 ## 4. The override can be made to clear a scam
 

@@ -245,6 +245,26 @@ enum BrandData {{
     # set: the Australian 58 and the 184-campaign attack set are held out and
     # nothing may be read off them, including which text makes a feature fire.
     PROBES = [
+        # Arm F regressions, each a defect its first version shipped with.
+        # Scheme hosts must not be suffix-gated: an IPv4 literal has none.
+        "verify at http://203.0.113.5/login",
+        "transfer now at https://10.0.0.1:8443/pay",
+        # An email local part is a dotted token, and the authority reads
+        # through `@`, so this returned the mail domain twice.
+        "mail john.smith@gmail.com for details",
+        "write to a.b@foo.com or c.d.e@sub.example.co.uk",
+        # SCHEME allows dots, so a sentence running into a link parsed
+        # "below.https" as the scheme and returned the host twice.
+        "the link below.https://trust-w.ingress-x.ewp.live/center/a.html now",
+        "verified.This is fine.https://is.gd/r0sw9d end",
+        # Dotted tokens the suffix list must refuse.
+        "unpaid toll of $4.87 due now",
+        "e.g. nothing here, i.e. nothing at all",
+        "version 1.2.3 released",
+        # The shape arm F exists to parse, which arm D cannot see at all.
+        "ATO: pay now at ato-gov.pay-now.co",
+        "track your parcel at bit.ly/3xYz9 today",
+        "AusPost redelivery auspost-au.secure.io/track",
         # strict verification: brand named, every host registered to it
         "AusPost: your parcel is ready. Track at https://auspost.com.au/track",
         "CommBank: card ending 00 approved. Details at https://commbank.com.au",
@@ -343,8 +363,16 @@ enum BrandData {{
             texts += [op(t) for t in reps]
         print(f"  + {len(reps):,} NC State campaign representatives, "
               f"x{len(OPERATORS)} operators")
-    rows = [{"text": t, "hosts": hosts(t),
-             "vector": [features(t)[k] for k in FEATURES]} for t in texts]
+    # Both arms in one fixture. Arm D (the deployed one) and arm F differ only
+    # in which url pattern urlfeat uses, so the Swift port has to be asserted
+    # in both modes or a divergence in the one that is not deployed goes
+    # unseen until it is.
+    rows = [{"text": t,
+             "hosts": hosts(t),
+             "vector": [features(t)[k] for k in FEATURES],
+             "hosts_any_tld": hosts(t, any_tld=True),
+             "vector_any_tld": [features(t, any_tld=True)[k] for k in FEATURES]}
+            for t in texts]
     (ARTIFACTS / "parity_urlfeat.json").write_text(
         json.dumps({"feature_names": FEATURES, "rows": rows}), encoding="utf-8")
     withurl = sum(1 for r in rows if r["hosts"])

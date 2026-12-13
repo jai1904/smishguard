@@ -66,7 +66,7 @@ def build_with_url_features(*, any_tld: bool = False) -> Pipeline:
     price of a domain registration, because `data.URL_RE` only matches a
     bare host on a TLD in `_BARE_TLDS`, and 1,720 of 2,459 NC State training
     campaigns with a parsed host lose it to a `.com` -> `.co` swap. Arm F is
-    not a free win - it newly parses a host in 10.22% of all real messages,
+    not a free win - it newly parses a host in 10.18% of all real messages,
     including `bit.ly` links in benign text, so `n_urls` sees a different
     world and every learned weight shifts. Measured in reports/retrain.md.
     """

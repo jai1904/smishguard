@@ -555,14 +555,31 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       positives at all. It closes *this* bypass — the one `_BARE_TLDS`
       created — not bypasses in general: the compiled suffix list is also a
       list an attacker can read, and arm F's own first version proved the
-      point by reintroducing a worse one in its fix. It is not yet deployed: the phone still runs arm D,
-      because shipping F means porting `URL_RE_ANY_TLD` to Swift and
-      re-asserting parity before anything reaches the device. **Arm D still ships**: arm C is not an alternative at
-      48.3% Australian false positives, and the artifact the phone is running
-      today is at 82.8%. One caveat the report states and this entry should
-      not bury: arm D is 3.1 points under that artifact on the `.co`
+      point by reintroducing a worse one in its fix. **A second mechanism,
+      found after the arm was built and measured:** the swap does not only
+      blind arm D, it can invert it. `URL_RE`'s bare branch stops at the first
+      TLD it knows, so in `attacker.co/my.gov.au/verify` it matches
+      `my.gov.au` — a path segment, not the authority — and arm D reports the
+      government domain as the host, firing `brand_verified` (−0.61) and
+      `brand_verified_strict` (−0.82); under arm E the override would have
+      cleared the message outright. Arm F reads the authority and calls it a
+      mismatch. This did not inform the choice of arm and could not have: it
+      surfaced from an invariant asserted over the Swift parity fixture after
+      arm F was already measured, the rows that failed belong to the held-out
+      Australian set, and the measured prevalence outside that set is **0 of
+      3,145 non-Australian campaigns** (1 of the 184 held out) because it
+      needs a brand's genuine domain sitting in the path. The tests for it use
+      invented hostnames. It is not yet deployed: the phone still runs arm D.
+      `URL_RE_ANY_TLD` is now ported to Swift and asserted at parity over
+      42,474 fixture rows, so what is left is a model export, a latency
+      re-measurement on device — every `$4.87` and `e.g.` now reaches the
+      suffix list — and a rebuild. **Arm D still ships**: arm C is not an alternative at
+      48.3% Australian false positives, and the corpus-era artifact the phone
+      ran before arm D is at 82.8%. One caveat the report states and this entry
+      should not bury: arm D is 3.1 points under that artifact on the `.co`
       composite, but at **p = 0.058** — the significant comparison is the
-      reversal against arm C (p = 3e-11), not a regression against the phone
+      reversal against arm C (p = 3e-11), not a regression against the
+      corpus-era artifact
 - [ ] **Australian benign data in *training* — diagnosed; slow, not blocked**
       (`reports/au_precision.md`). Arm C flags 48.3% of the legitimate
       Australian 58, and none of the three obvious explanations is the

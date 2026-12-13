@@ -57,6 +57,24 @@ public enum UrlFeatureExtractor {
             + #"\.(?:\#(bareTLDs))(?![a-z0-9-])(?:/[^\s<>"']*)?"#,
         options: [.caseInsensitive])
 
+    /// `urlfeat.URL_RE_ANY_TLD`, used when `anyTLD: true` (arm F).
+    ///
+    /// The bare branch takes any dotted token and lets the public suffix list
+    /// decide whether it is a registrable domain, instead of letting
+    /// `bareTLDs` decide. That closes the bypass measured in
+    /// `reports/adversarial.md` section 3d: a lure switched off all 12
+    /// features by dropping `http://` and registering on `.co`, because
+    /// `.co` is not in that list and an attacker reads the list too.
+    ///
+    /// `urlRE` above is untouched. It mirrors `data.URL_RE`, which decides
+    /// `has_url`, `mask()` and the dedup and campaign keys every report
+    /// counts with, and arm D - the deployed arm - is defined over it.
+    private static let urlREAnyTLD = try! NSRegularExpression(
+        pattern: #"(?:https?://|www\.)[^\s<>"']+"#
+            + #"|\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)+"#
+            + #"(?:/[^\s<>"']*)?"#,
+        options: [.caseInsensitive])
+
     private static let schemeRE = try! NSRegularExpression(
         pattern: #"[a-z][a-z0-9+.-]*://"#, options: [.caseInsensitive])
 
@@ -181,10 +199,11 @@ public enum UrlFeatureExtractor {
     /// `a.com,https://b.net` arrives as one match and `b.net` would never be
     /// examined. A `www.` directly after `://` is the scheme's own host, not
     /// a second url - without that test, `http://www.x.com` is counted twice.
-    public static func hosts(in text: String) -> [String] {
+    public static func hosts(in text: String, anyTLD: Bool = false) -> [String] {
         let ns = text as NSString
         var out: [String] = []
-        urlRE.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
+        let pattern = anyTLD ? urlREAnyTLD : urlRE
+        pattern.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
             guard let m else { return }
             let span = ns.substring(with: m.range)
             let spanNS = span as NSString
@@ -201,12 +220,56 @@ public enum UrlFeatureExtractor {
             }
             if !starts.contains(m.range.location) { starts.insert(m.range.location, at: 0) }
             for start in starts {
-                var offset = start
                 let rest = NSRange(location: start, length: ns.length - start)
-                if let sm = schemeRE.firstMatch(in: text, options: [.anchored], range: rest) {
+                // Only the WIDE pattern's bare branch needs policing. The
+                // `https?://` and `www.` branches are identical in both
+                // patterns, so anything reached through them must behave
+                // exactly as arm D behaves.
+                let bare = anyTLD && urlStartRE.firstMatch(
+                    in: text, options: [.anchored], range: rest) == nil
+
+                if bare {
+                    // An email local part is a dotted token followed by `@`,
+                    // and the authority is read through the `@`, so
+                    // `john.smith@gmail.com` returned gmail.com here and
+                    // again on the next match - `n_urls` 2 against arm D's 1.
+                    if let me = pattern.firstMatch(
+                        in: text, options: [.anchored], range: rest) {
+                        let after = me.range.location + me.range.length
+                        if after < ns.length,
+                           ns.substring(with: NSRange(location: after, length: 1)) == "@" {
+                            continue
+                        }
+                    }
+                }
+
+                var offset = start
+                // A bare start has no scheme by construction - urlStartRE did
+                // not match there. Consulting schemeRE anyway reads one in,
+                // because its pattern allows dots in the scheme name: where a
+                // sentence runs into a link, "below.https://host" parses as
+                // scheme "below.https" and hands back the host, which the
+                // next match then finds again.
+                if !bare,
+                   let sm = schemeRE.firstMatch(in: text, options: [.anchored], range: rest) {
                     offset += sm.range.length
                 }
-                if let h = host(in: text, at: offset) { out.append(h) }
+                guard let h = host(in: text, at: offset) else { continue }
+                if bare, PublicSuffix.parse(h).suffix.isEmpty {
+                    // The narrow pattern needed no validity test: its bare
+                    // branch could only match a known TLD. The wide one
+                    // matches `4.87` and `e.g` too, and trimToValidSuffix
+                    // returns its input unchanged when nothing validates.
+                    //
+                    // Scheme and `www.` hosts are deliberately NOT gated. An
+                    // IPv4 literal has no public suffix, so gating them
+                    // dropped `http://203.0.113.5/login` entirely:
+                    // `host_is_ip` fitted on nothing but zeros, and a raw-IP
+                    // link blinded this arm completely - the same free bypass
+                    // it exists to close, reintroduced by its own fix.
+                    continue
+                }
+                out.append(h)
             }
         }
         return out
@@ -214,9 +277,9 @@ public enum UrlFeatureExtractor {
 
     // MARK: - Features
 
-    public static func features(_ text: String) -> UrlFeatures {
+    public static func features(_ text: String, anyTLD: Bool = false) -> UrlFeatures {
         var f = UrlFeatures()
-        let hs = hosts(in: text)
+        let hs = hosts(in: text, anyTLD: anyTLD)
         f.nURLs = Double(hs.count)
         f.confusableWord = matches(confusableRE, text) ? 1.0 : 0.0
         if hs.isEmpty {

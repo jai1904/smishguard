@@ -49,7 +49,7 @@ from smishguard.model import (  # noqa: E402
 from smishguard.sender import brands_claimed  # noqa: E402
 from smishguard.shipped import oov_floor, score_shipped  # noqa: E402
 from smishguard.split import grouped_split  # noqa: E402
-from smishguard.urlfeat import CONFUSABLE, features, hosts  # noqa: E402
+from smishguard.urlfeat import CONFUSABLE, FEATURES, features, hosts  # noqa: E402
 
 OUT = ROOT / "reports/adversarial.md"
 NCSU = ROOT / "data/raw/ncsu/phishing_messages.csv"
@@ -223,6 +223,47 @@ def main() -> int:
                      ignore_index=True)
     route_ham = int(_ham.str.contains(_R).sum())
     route_ham_n = len(_ham)
+
+    # Arm F's exposure on the benign side: how many private rows go from
+    # presenting no parsed host to presenting one. This is the number that put
+    # Australian false positives at risk, so it is measured, not predicted.
+    _pt = priv["text"].astype(str)
+    priv_new = int(sum(1 for t in _pt if not hosts(t) and hosts(t, any_tld=True)))
+    priv_new_n = len(_pt)
+
+    # Prevalence of the path-decoy flip: a campaign where neither brand feature
+    # fires as written, but one of them fires after a TLD swap, because
+    # `data.URL_RE` then reads a path segment as the authority. Counted on the
+    # non-Australian campaigns, which is the side arm F was chosen on, and
+    # separately on the held-out 184, which it was not.
+    def _decoy_flips(texts):
+        k = 0
+        for t in texts:
+            b = features(t)
+            if b["brand_verified"] or b["brand_verified_strict"]:
+                continue
+            for _op in (adv_tld_swap, adv_tld_swap_unlisted):
+                a = features(_op(t))
+                if a["brand_verified"] or a["brand_verified_strict"]:
+                    k += 1
+                    break
+        return k
+    _nonau = ncsu.loc[~ncsu["au"], "text"].astype(str).tolist()
+    _auset = ncsu.loc[ncsu["au"], "text"].astype(str).tolist()
+    decoy_nonau, decoy_nonau_n = _decoy_flips(_nonau), len(_nonau)
+    decoy_au, decoy_au_n = _decoy_flips(_auset), len(_auset)
+
+    def url_coef_of(name):
+        """Arm D's learned weight for one url feature, as fitted in this run.
+
+        The url block is the last len(FEATURES) columns of the feature union,
+        and `url_block_normalised` is False, so on a 0/1 feature the
+        coefficient is the log-odds contribution directly. This reads the arm
+        fitted here on the training split, not the refit artifact on the
+        phone, so the report never depends on a gitignored file.
+        """
+        clf = fitted[ARM_D].named_steps["clf"]
+        return float(clf.coef_[0][-len(FEATURES):][FEATURES.index(name)])
 
     train_c = pd.concat([c_tr, p_tr, n_tr], ignore_index=True)
     y = (train_c["label"] == POS).astype(int)
@@ -705,11 +746,12 @@ def main() -> int:
     w(f"**Under the `.co` variant the URL features are worth {100*(dco['pert']-cco['pert']):+.1f} points, not")
     w(f"{100*(dc['pert']-cc['pert']):+.1f}: arm D lands {100*(cco['pert']-dco['pert']):.1f} points BELOW the arm that never had them**")
     w(f"({nb_co + nc_co} campaigns decided differently, {nb_co} caught only by C, p = {p_co:.3g}),")
-    w(f"and nominally {100*(sco['pert']-dco['pert']):.1f} points below the 2012-era artifact the phone is")
-    w(f"still running - but that second comparison does NOT reach significance")
+    w(f"and nominally {100*(sco['pert']-dco['pert']):.1f} points below the 2012-era artifact, which the phone")
+    w(f"ran until arm D was deployed - but that second comparison does NOT reach significance")
     w(f"({nb_sd + nc_sd} campaigns decided differently, {nb_sd} caught only by the shipped")
     w(f"model, {nc_sd} only by D, p = {p_sd:.3g}), so the claim this report makes is the")
-    w("reversal against arm C and not a regression against the phone.")
+    w("reversal against arm C and not a regression against the corpus-era")
+    w("artifact.")
     w("Which TLD is worse depends on which model is reading. Against a bag of")
     w(f"words `.ru` is worse ({sm['pert']:.1%} against {sco['pert']:.1%} for the shipped vocabulary), because")
     w("`ru` carries its own weight and `co` carries almost none. Against a model")
@@ -845,15 +887,39 @@ def main() -> int:
     w(f"arm D - the one place it is worse, and the trade is a fixed {100*(dc['pert']-fru['pert']):.1f} against a")
     w(f"hole {100*abs(dc['pert']-dco['pert']):.1f} points deep that the attacker opens for the price of a")
     w("domain.\n")
-    w("What the attack actually reaches is the number that matters: **69.9% of NC")
-    w("State training campaigns that have a parsed host at all** (1,720 of 2,459)")
-    w("lose it to this swap, because 77.9% of them are on `.com`. So the remaining")
-    w("option is the one this report called a decision rather than a patch - give")
-    w("`urlfeat` its own URL regex, independent of `data.URL_RE`, which has to stay")
-    w("frozen because it decides `has_url`, `mask()` and the dedup and campaign keys")
-    w("counted with here. That is a new arm and a full re-measure, including whether")
-    w("Australian false positives move: 26.68% of the private benign rows would")
-    w("start presenting a parsed host where they now present none.")
+    w("What the attack reaches, for scale: **69.9% of NC State training campaigns")
+    w("that have a parsed host at all** (1,720 of 2,459) lose it to this swap,")
+    w("because 77.9% of them are on `.com`. That is the hole arm F closes.\n")
+    w("The risk in closing it was always on the benign side, and it is not small:")
+    w(f"**{priv_new/priv_new_n:.1%} of the private real-SMS rows** ({priv_new:,} of {priv_new_n:,}) go from")
+    w("presenting no parsed host to presenting one, so every url weight is refitted")
+    w("against a different benign world. An earlier version of this section stated")
+    w("that exposure as a reason the arm would need a full re-measure before being")
+    w("believed. It got one, and the answer is above: Australian false positives")
+    w("did not move at all.\n")
+    w("**A second mechanism, found after the arm was built.** The swap does not only")
+    w("blind arm D - it can invert it. `data.URL_RE`'s bare branch stops at the")
+    w("first TLD it knows, so in `attacker.co/my.gov.au/verify` it cannot match")
+    w("`.co` and matches `my.gov.au` instead. That is a path segment, not the")
+    w("authority, and arm D reports the government domain as the host:")
+    w(f"`brand_verified` ({url_coef_of('brand_verified'):+.2f}) and `brand_verified_strict`")
+    w(f"({url_coef_of('brand_verified_strict'):+.2f}) both fire, and under arm E the override would have")
+    w("cleared the message outright while the browser went to the attacker. Arm F")
+    w("reads the authority and calls it a mismatch.\n")
+    w("Provenance and prevalence, because this one needs both. It was not found in")
+    w("the data and it did not inform the choice of arm: arm F was designed, built")
+    w("and measured first, and the decoy surfaced afterwards from an invariant")
+    w("asserted over the Swift parity fixture, whose adversarial rows apply the")
+    w("swap to every campaign. The rows that failed that invariant belong to the")
+    w(f"held-out Australian set. Measured, the flip fires on **{decoy_nonau} of the {decoy_nonau_n:,}")
+    w(f"non-Australian campaigns** - it needs a brand's genuine domain sitting in")
+    w(f"the path, which bulk phishing does not usually bother with - and on {decoy_au} of")
+    w(f"the {decoy_au_n} held-out Australian ones. So the mechanism is real and")
+    w("demonstrable on synthetic probes (`tests/test_urlfeat.py`,")
+    w("`UrlFeatureTests.swift`, both on invented hostnames), and its measured rate")
+    w("outside the held-out set is zero. It is a reason the deployed arm should")
+    w("parse the host rather than a quantified risk, and the recall figures above")
+    w("owe it nothing.")
     w("")
     w("Prevalence of the shape in natural text, unattacked: 2.16% of NC State")
     w("campaigns (72 of 3,329) and 0.60% of the public corpus carry a registrable")
@@ -874,8 +940,11 @@ def main() -> int:
     w("character makes the whole token unknown to the vectoriser, so it contributes")
     w("nothing. Substitute everything and no token survives, and the score is the")
     w(f"intercept alone - **p = {oov_floor():.4f}**, below the 0.50 threshold. The on-device")
-    w("model has no character-level defence whatsoever: `confusable_word` was never")
-    w("ported to Swift, because none of `urlfeat` was.\n")
+    w("*vectoriser* has no character-level defence whatsoever, on the Mac or the")
+    w("phone. `confusable_word` is the one character-level feature there is, and")
+    w("since arm D it does run on device - all 12 url features are ported and")
+    w("checked against Python over 42,474 rows - but section 2 above measures what")
+    w("it covers: one substitution shape, and nothing else.\n")
 
     w("## 4. The override can be made to clear a scam\n")
     w("`StructuralOverride` (arm E, **not shipped**) forces p=0 whenever")
