@@ -1,0 +1,225 @@
+"""Export the public suffix list and brand table into the Swift package.
+
+`src/smishguard/urlfeat.py` reads registered domains with `tldextract`, pinned
+to its bundled snapshot (`suffix_list_urls=()`) so it never touches the
+network. The Swift port has to answer identically, which means shipping the
+same rules and matching the same algorithm.
+
+Writes three things:
+
+  ios/.../PublicSuffixData.swift   the ICANN rules, generated, committed
+  ios/.../BrandData.swift          BRANDS / SHORTENERS / NEUTRAL_DOMAINS
+  artifacts/parity_hosts.json      host -> (subdomain, domain, suffix), gitignored
+
+Why generated Swift source rather than a bundled .dat resource: the Message
+Filter extension links SmishGuardCore but loads data files from `Bundle.main`,
+so a resource has to be added to the extension target by hand. If someone
+forgets, `Bundle.main.url(forResource:)` returns nil at runtime and brand
+verification silently stops working - an override that silently stops clearing
+messages is exactly the failure that is hardest to notice. Compiled-in rules
+cannot go missing, and `swift test` needs no setup.
+
+Two sections of the list exist and only one counts. tldextract defaults to
+`include_psl_private_domains=False`, so `foo.blogspot.com` has suffix `com`,
+not `blogspot.com`. Exporting the private section too would change the answer
+on shorteners and app-store hosts, so this takes the ICANN section only and
+asserts the resulting count.
+
+Usage: python -I scripts/export_suffix_list.py
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+SWIFT_DIR = ROOT / "ios/SmishGuardCore/Sources/SmishGuardCore"
+ARTIFACTS = ROOT / "artifacts"
+PRIVATE_MARKER = "// ===BEGIN PRIVATE DOMAINS==="
+
+# The Mozilla notice travels with the data. The list is MPL-2.0; this project
+# redistributes it compiled into a Swift file, which is still redistribution.
+MPL_NOTICE = """// Public suffix rules from the Mozilla Public Suffix List.
+//
+//   This Source Code Form is subject to the terms of the Mozilla Public
+//   License, v. 2.0. If a copy of the MPL was not distributed with this
+//   file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Source: https://publicsuffix.org/list/public_suffix_list.dat, via the
+// snapshot bundled with the `tldextract` Python package, so that this file
+// and `src/smishguard/urlfeat.py` answer from identical rules.
+//
+// ICANN section only. tldextract defaults to include_psl_private_domains=False,
+// so the private section is deliberately absent: with it, foo.blogspot.com
+// would have suffix `blogspot.com` instead of `com` and the two ports would
+// disagree."""
+
+# Hosts whose extraction must be identical in both languages. Edge cases first,
+# then every domain the brand table trusts, then shapes seen in the corpora.
+EDGE_HOSTS = [
+    # unknown TLD -> empty suffix, which `_trim_to_valid_suffix` depends on
+    "localhost", "example", "foo.invalidtld",
+    # a suffix with nothing in front of it
+    "com", "com.au", "au", "gov.au",
+    # wildcard rules
+    "ck", "a.b.c.ck", "nom.br", "a.nom.br", "b.a.nom.br",
+    # exception rules
+    "www.ck", "city.kawasaki.jp", "foo.city.kawasaki.jp",
+    # punycode
+    "xn--80ao21a", "xn--p1ai", "foo.xn--p1ai", "xn--kput3i", "xn--rht27z.jp",
+    # depth and case and trailing dots
+    "a.b.c.d.e.f.com", "FOO.COM", "trailing.com.", "dots..com", "a..b.com",
+    # the host shape that made urlfeat stop trusting URL_RE's span
+    "anz.com.au.secure93.ga", "commbank-secure.id-check.com",
+    "my.gov.au", "service.nsw.gov.au", "apps.apple.com",
+    # shorteners
+    "bit.ly", "t.co", "lnkd.in", "amzn.to", "goo.gle",
+]
+
+
+def main() -> int:
+    try:
+        import tldextract
+    except ImportError:
+        print("tldextract not installed; run pip install -r requirements.txt")
+        return 1
+
+    snapshot = pathlib.Path(tldextract.__file__).parent / ".tld_set_snapshot"
+    if not snapshot.exists():
+        print(f"no snapshot at {snapshot}")
+        return 1
+    text = snapshot.read_text(encoding="utf-8")
+    if PRIVATE_MARKER not in text:
+        print("snapshot has no private-domain marker; refusing to guess")
+        return 1
+
+    # Take the set tldextract itself resolves against, not a re-parse of the
+    # file. They agree on count, but not on form: the list states
+    # internationalised rules in Unicode (`рф`), while a host extracted by
+    # `urlfeat.HOSTCHARS` is ASCII-only and so can only ever carry the
+    # punycode form (`xn--p1ai`). Python copes because tldextract IDNA-decodes
+    # the host before matching; Swift would need an IDNA implementation to do
+    # the same. Emitting both forms avoids that, and the punycode form is the
+    # one that matters here - `reports/adversarial.md` records that punycode
+    # IDN homographs are registrable and do resolve.
+    ex_warm = tldextract.TLDExtract(suffix_list_urls=())
+    ex_warm("warmup.com")
+    base = sorted(ex_warm._extractor.tlds_excl_private)
+    if not (6000 < len(base) < 9000):
+        print(f"unexpected rule count {len(base)}; check the snapshot")
+        return 1
+
+    def punycode(rule: str) -> str:
+        prefix, body = "", rule
+        if body.startswith("*."):
+            prefix, body = "*.", body[2:]
+        elif body.startswith("!"):
+            prefix, body = "!", body[1:]
+        labels = [lab.encode("idna").decode("ascii")
+                  if any(ord(c) > 127 for c in lab) else lab
+                  for lab in body.split(".")]
+        return prefix + ".".join(labels)
+
+    rules, added = list(base), 0
+    for r in base:
+        if any(ord(c) > 127 for c in r):
+            enc = punycode(r)
+            if enc != r:
+                rules.append(enc)
+                added += 1
+    rules = sorted(set(rules))
+    print(f"ICANN set {len(base):,} + {added} punycode forms = {len(rules):,} rules")
+
+    # Sanity: the snapshot must still be the ICANN/private split we assume.
+    icann_lines = [ln.strip() for ln in text.split(PRIVATE_MARKER)[0].splitlines()
+                   if ln.strip() and not ln.startswith("//")]
+    if len(icann_lines) != len(base):
+        print(f"ICANN section has {len(icann_lines)} lines but tldextract "
+              f"resolves {len(base)}; the private split moved")
+        return 1
+
+    wildcards = [r for r in rules if r.startswith("*.")]
+    exceptions = [r for r in rules if r.startswith("!")]
+    print(f"wildcard {len(wildcards)}  exception {len(exceptions)}")
+
+    # ---- PublicSuffixData.swift ----
+    body = "\n".join(rules)
+    assert '"""' not in body and "\\" not in body, "rule text would break the literal"
+    swift = f'''{MPL_NOTICE}
+//
+// GENERATED by scripts/export_suffix_list.py - do not edit by hand.
+// {len(rules)} rules: {len(wildcards)} wildcard, {len(exceptions)} exception.
+
+enum PublicSuffixData {{
+    /// One rule per line, exactly as the list states them.
+    static let rules = """
+{body}
+"""
+}}
+'''
+    (SWIFT_DIR / "PublicSuffixData.swift").write_text(swift, encoding="utf-8")
+    print(f"PublicSuffixData.swift  {len(swift):,} bytes")
+
+    # ---- BrandData.swift ----
+    from smishguard.urlfeat import BRANDS, NEUTRAL_DOMAINS, SHORTENERS
+
+    def swift_set(items) -> str:
+        return ", ".join(f'"{i}"' for i in sorted(items))
+
+    brand_entries = ",\n".join(
+        f'        "{b}": [{swift_set(d)}]' for b, d in sorted(BRANDS.items()))
+    brands_swift = f'''// GENERATED by scripts/export_suffix_list.py - do not edit by hand.
+//
+// Mirrors `BRANDS`, `SHORTENERS` and `NEUTRAL_DOMAINS` in
+// src/smishguard/urlfeat.py. Generated rather than retyped because the two
+// copies deciding different things is the `au_eval_set` failure again: a
+// brand present on one side only would make the Swift override clear a
+// message the Python evaluation says it flags, and the parity suite would
+// still pass on text alone.
+//
+// {len(BRANDS)} brands, {len({d for v in BRANDS.values() for d in v})} unique domains
+// ({sum(len(v) for v in BRANDS.values())} brand-domain pairs; some domains serve several
+// brand spellings, e.g. commbank.com.au for commbank/commonwealth bank/netbank).
+
+enum BrandData {{
+    static let brands: [String: Set<String>] = [
+{brand_entries}
+    ]
+
+    static let shorteners: Set<String> = [{swift_set(SHORTENERS)}]
+
+    static let neutralDomains: Set<String> = [{swift_set(NEUTRAL_DOMAINS)}]
+}}
+'''
+    (SWIFT_DIR / "BrandData.swift").write_text(brands_swift, encoding="utf-8")
+    print(f"BrandData.swift         {len(BRANDS)} brands, "
+          f"{len({d for v in BRANDS.values() for d in v})} unique domains")
+
+    # ---- host-extraction parity fixture ----
+    # `urlfeat.hosts` lowercases and strips outer dots before tldextract sees
+    # anything, so the fixture records that normalised host. Testing the raw
+    # form instead would pin Swift to tldextract's handling of leading dots,
+    # which this pipeline never produces.
+    hosts = list(dict.fromkeys(
+        h.lower().strip(".") for h in (
+            EDGE_HOSTS
+            + sorted({d for ds in BRANDS.values() for d in ds})
+            + sorted(SHORTENERS)
+            + sorted(NEUTRAL_DOMAINS))))
+    cases = []
+    for h in hosts:
+        r = ex_warm(h)
+        cases.append({"host": h, "subdomain": r.subdomain,
+                      "domain": r.domain, "suffix": r.suffix})
+    ARTIFACTS.mkdir(exist_ok=True)
+    (ARTIFACTS / "parity_hosts.json").write_text(
+        json.dumps({"cases": cases}, indent=1), encoding="utf-8")
+    print(f"parity_hosts.json       {len(cases)} host cases")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

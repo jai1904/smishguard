@@ -278,6 +278,13 @@ republishes other people's data; deliberately not used. The Mendeley licence
 has not been verified — check the landing page before reuse. The NC State
 corpus added on 2026-12-12 is **MIT**, the only unambiguous terms here.
 
+One body of third-party data *is* redistributed, deliberately: the Mozilla
+Public Suffix List, **MPL-2.0**, compiled into
+`ios/.../PublicSuffixData.swift` by `scripts/export_suffix_list.py` with the
+Mozilla notice retained. It is needed on the phone because deciding whether
+`commbank-secure.id-check.com` is registered to CommBank is not a thing you
+can count dots to answer, and the extension never goes to the network.
+
 ## Layout
 
 ```
@@ -314,6 +321,7 @@ scripts/
   adversarial_harness.py -> reports/adversarial.md
   diagnose_au_precision.py -> reports/au_precision.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
+  export_suffix_list.py -> ios/.../PublicSuffixData.swift + BrandData.swift
 ```
 
 Raw data is gitignored: licences may forbid redistribution, so the repo ships
