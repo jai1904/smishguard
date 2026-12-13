@@ -446,12 +446,37 @@ homoglyphing it is the 6.9-point reversal in the table above. The
 project found this by porting `urlfeat` to Swift and probing a single
 message, not from the data: the deployed model scores
 `ATO: ... ato-gov.pay-now.co` at 0.215 and the same text on `.com` at 0.997.
-A missing-data signal, or a `has_bare_domain_on_unlisted_tld` feature, would
-close it; widening the regex would not, because `data.URL_RE` also decides
-`has_url`, `mask()` and the dedup and campaign keys this report counts with.
-Measured prevalence in natural text: 2.16% of NC State campaigns (72 of
-3,329) and 0.60% of the public corpus carry a registrable domain the url
-block never sees - `.io` x15, `.cc` x7, `.ly` x5, `.co` x5, `.ga` x4.
+An earlier version of this paragraph proposed a missing-data signal as the
+fix. **Measured, that does not work.** Within the public corpus, where both
+labels are present, "a registrable domain is here and the url block never
+saw it" fires on 1.53% of malicious messages and 1.68% of benign ones:
+no class information at all. On the arms' training split it is worse, 2.23%
+of malicious campaigns against 8.44% of benign ones, because the benign side
+is full of real `bit.ly/...` links that `_BARE_TLDS` also refuses. Fitted,
+the feature would be learned as *benign*-indicating and would make this
+attack stronger.
+
+Conditioning it structurally recovers separation but not usefulness. The one
+variant that separates - an unparsed domain with a hyphen in it - fires on 6
+malicious training campaigns and 0 of 5,224 benign ones, and it reaches at
+most **3.9%** of what the attack blinds (67 of 1,720 campaigns), which an
+attacker undoes by not using a hyphen. Conditioning on a path instead fires
+on 366 benign campaigns, again because of `bit.ly`.
+
+What the attack actually reaches is the number that matters: **69.9% of NC
+State training campaigns that have a parsed host at all** (1,720 of 2,459)
+lose it to this swap, because 77.9% of them are on `.com`. So the remaining
+option is the one this report called a decision rather than a patch - give
+`urlfeat` its own URL regex, independent of `data.URL_RE`, which has to stay
+frozen because it decides `has_url`, `mask()` and the dedup and campaign keys
+counted with here. That is a new arm and a full re-measure, including whether
+Australian false positives move: 26.68% of the private benign rows would
+start presenting a parsed host where they now present none.
+
+Prevalence of the shape in natural text, unattacked: 2.16% of NC State
+campaigns (72 of 3,329) and 0.60% of the public corpus carry a registrable
+domain the url block never sees - `.io` x15, `.cc` x7, `.ly` x5, `.co` x5,
+`.ga` x4.
 
 **The attackers' own junk tag helps the model.** `route_suffix` *raises* arm C's
 recall, 96.9% -> 97.8%, and leaves the shipped model unmoved. `route:N`

@@ -514,10 +514,20 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       exclusion is sound, and `URL_RE` also decides `has_url`, `mask()` and
       the dedup and campaign keys every report counts with, so widening it
       means giving `urlfeat` its own regex and re-measuring everything. The
-      honest fix is a missing-data signal, because a structural feature that
-      takes its benign value when parsing fails is the actual defect —
-      §3d had already written that sentence and then dismissed it as
-      unmountable. **Arm D still ships**: arm C is not an alternative at
+      defect is that a structural feature takes its benign value when parsing
+      fails — §3d had written that sentence once and dismissed it as
+      unmountable. I then proposed a missing-data signal as the fix and
+      **measured it instead of shipping it: it does not work.** The bare
+      indicator fires on 1.53% of malicious and 1.68% of benign messages
+      within one corpus, and 2.23% against 8.44% of campaigns on the training
+      split, because the benign side is full of real `bit.ly` links the same
+      list refuses — fitted, it would be learned as *benign*. The one
+      structurally-conditioned variant that does separate (an unparsed domain
+      with a hyphen: 6 malicious training campaigns, 0 of 5,224 benign) tops
+      out at **3.9%** of what the attack blinds and is undone by not using a
+      hyphen. The attack reaches **69.9% of NC State campaigns that have a
+      parsed host**, so the only real fix is giving `urlfeat` its own regex —
+      a new arm and a full re-measure, not a patch. **Arm D still ships**: arm C is not an alternative at
       48.3% Australian false positives, and the artifact the phone is running
       today is at 82.8%. One caveat the report states and this entry should
       not bury: arm D is 3.1 points under that artifact on the `.co`
