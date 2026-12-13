@@ -197,7 +197,9 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | SHIPPED artifact | `homoglyph_script, 1 word (ticker family's shape)` | 3,329 | 91.1% | 91.0% | 13 | 9 | 0.523 |
 | SHIPPED artifact | `homoglyph_script, all prose (observed in prose)` | 3,329 | 91.1% | 85.5% | 210 | 24 | 2.82e-38 |
 | SHIPPED artifact | `tld_swap .com -> .ru (mountable, free)` | 3,329 | 91.1% | 87.3% | 126 | 0 | 2.35e-38 |
-| SHIPPED artifact | `homoglyph prose + tld_swap (mountable worst case)` | 3,329 | 91.1% | 21.4% | 2335 | 13 | 0 |
+| SHIPPED artifact | `tld_swap .com -> .co (free, blinds the url block)` | 3,329 | 91.1% | 90.3% | 28 | 0 | 7.45e-09 |
+| SHIPPED artifact | `homoglyph prose + tld_swap .ru (mountable)` | 3,329 | 91.1% | 21.4% | 2335 | 13 | 0 |
+| SHIPPED artifact | `homoglyph prose + tld_swap .co (mountable, blinds url block)` | 3,329 | 91.1% | 83.5% | 270 | 17 | 9.05e-60 |
 | SHIPPED artifact | `homoglyph_script + link (NOT mountable)` | 3,329 | 91.1% | 6.6% | 2833 | 21 | 0 |
 | SHIPPED artifact | `pad_whitespace` | 3,329 | 91.1% | 91.1% | 0 | 0 | 1 |
 | SHIPPED artifact | `route_suffix` | 3,329 | 91.1% | 91.1% | 0 | 0 | 1 |
@@ -205,7 +207,9 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | SHIPPED artifact, on the arms' holdout | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 91.0% | 91.3% | 1 | 3 | 0.625 |
 | SHIPPED artifact, on the arms' holdout | `homoglyph_script, all prose (observed in prose)` | 814 | 91.0% | 84.4% | 62 | 8 | 1.83e-11 |
 | SHIPPED artifact, on the arms' holdout | `tld_swap .com -> .ru (mountable, free)` | 814 | 91.0% | 85.9% | 42 | 0 | 4.55e-13 |
-| SHIPPED artifact, on the arms' holdout | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 91.0% | 25.3% | 538 | 3 | 7.33e-156 |
+| SHIPPED artifact, on the arms' holdout | `tld_swap .com -> .co (free, blinds the url block)` | 814 | 91.0% | 89.8% | 10 | 0 | 0.00195 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph prose + tld_swap .ru (mountable)` | 814 | 91.0% | 25.3% | 538 | 3 | 7.33e-156 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph prose + tld_swap .co (mountable, blinds url block)` | 814 | 91.0% | 81.7% | 81 | 5 | 9.58e-19 |
 | SHIPPED artifact, on the arms' holdout | `homoglyph_script + link (NOT mountable)` | 814 | 91.0% | 4.7% | 707 | 4 | 1.97e-204 |
 | SHIPPED artifact, on the arms' holdout | `pad_whitespace` | 814 | 91.0% | 91.0% | 0 | 0 | 1 |
 | SHIPPED artifact, on the arms' holdout | `route_suffix` | 814 | 91.0% | 91.0% | 0 | 0 | 1 |
@@ -213,7 +217,9 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | C (text only) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 96.9% | 96.9% | 2 | 2 | 1 |
 | C (text only) | `homoglyph_script, all prose (observed in prose)` | 814 | 96.9% | 94.5% | 28 | 8 | 0.00119 |
 | C (text only) | `tld_swap .com -> .ru (mountable, free)` | 814 | 96.9% | 94.8% | 17 | 0 | 1.53e-05 |
-| C (text only) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 96.9% | 83.7% | 112 | 4 | 1.79e-28 |
+| C (text only) | `tld_swap .com -> .co (free, blinds the url block)` | 814 | 96.9% | 95.1% | 15 | 0 | 6.1e-05 |
+| C (text only) | `homoglyph prose + tld_swap .ru (mountable)` | 814 | 96.9% | 83.7% | 112 | 4 | 1.79e-28 |
+| C (text only) | `homoglyph prose + tld_swap .co (mountable, blinds url block)` | 814 | 96.9% | 85.5% | 97 | 4 | 3.36e-24 |
 | C (text only) | `homoglyph_script + link (NOT mountable)` | 814 | 96.9% | 50.2% | 381 | 1 | 7.78e-113 |
 | C (text only) | `pad_whitespace` | 814 | 96.9% | 96.9% | 0 | 0 | 1 |
 | C (text only) | `route_suffix` | 814 | 96.9% | 97.8% | 0 | 7 | 0.0156 |
@@ -221,7 +227,9 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | D (+ URL features) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.9% | 5 | 2 | 0.453 |
 | D (+ URL features) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.3% | 94.3% | 27 | 3 | 8.43e-06 |
 | D (+ URL features) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.3% | 96.1% | 10 | 0 | 0.00195 |
-| D (+ URL features) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
+| D (+ URL features) | `tld_swap .com -> .co (free, blinds the url block)` | 814 | 97.3% | 91.0% | 51 | 0 | 8.88e-16 |
+| D (+ URL features) | `homoglyph prose + tld_swap .ru (mountable)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
+| D (+ URL features) | `homoglyph prose + tld_swap .co (mountable, blinds url block)` | 814 | 97.3% | 78.6% | 154 | 2 | 2.68e-43 |
 | D (+ URL features) | `homoglyph_script + link (NOT mountable)` | 814 | 97.3% | 48.9% | 396 | 2 | 2.46e-115 |
 | D (+ URL features) | `pad_whitespace` | 814 | 97.3% | 97.3% | 0 | 0 | 1 |
 | D (+ URL features) | `route_suffix` | 814 | 97.3% | 97.9% | 0 | 5 | 0.0625 |
@@ -229,13 +237,15 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | E (+ override) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.9% | 5 | 2 | 0.453 |
 | E (+ override) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.3% | 94.2% | 28 | 3 | 4.65e-06 |
 | E (+ override) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.3% | 96.1% | 10 | 0 | 0.00195 |
-| E (+ override) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
+| E (+ override) | `tld_swap .com -> .co (free, blinds the url block)` | 814 | 97.3% | 90.9% | 52 | 0 | 4.44e-16 |
+| E (+ override) | `homoglyph prose + tld_swap .ru (mountable)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
+| E (+ override) | `homoglyph prose + tld_swap .co (mountable, blinds url block)` | 814 | 97.3% | 78.6% | 154 | 2 | 2.68e-43 |
 | E (+ override) | `homoglyph_script + link (NOT mountable)` | 814 | 97.3% | 48.9% | 396 | 2 | 2.46e-115 |
 | E (+ override) | `pad_whitespace` | 814 | 97.3% | 97.3% | 0 | 0 | 1 |
 | E (+ override) | `route_suffix` | 814 | 97.3% | 97.9% | 0 | 5 | 0.0625 |
 
-Read the last three homoglyph rows together, because separately each one
-misleads.
+Read `all prose`, `tld_swap .com -> .ru` and their composite together,
+because separately each one misleads.
 
 **Substituting the prose alone costs 5.6 points** - 91.1% to 85.5% for the
 shipped model. **Moving the host alone costs 3.8 points** - 87.3%. Doing
@@ -294,6 +304,12 @@ and adds nothing, so there is no coefficient to probe for and no favourable
 choice being made. A real campaign in this corpus already uses it: the UPS
 message from section 3a, on `ups-tracking.eu`.
 
+Neutral *for a bag of words*, which is the model this section scores. For an
+arm that reads the link `.eu` is not neutral at all - like `.co` and unlike
+`.ru` or `.top`, it sits outside `data._BARE_TLDS`, so a scheme-less host
+carrying it is matched by nothing and the 12 structural features read zero
+as well. Section 3d measures that effect on its own.
+
 | operator, within the `.com` stratum | recall | broke | p |
 |---|---:|---:|---:|
 | clean | 96.7% | - | - |
@@ -324,7 +340,47 @@ On the same 814 held-out items under the composite attack:
 | C (text only, retrained with modern malicious) | 83.7% | +58.4 points |
 | D (C + structural URL features) | 90.3% | +6.6 points |
 
-**The training data is worth 58 points and the URL features 6.6.** An earlier
+Then the same composite again, swapping onto `.co` instead of `.ru`. The
+attacker's cost is identical - it is a registrar choice either way - but
+`.co` is not in `data._BARE_TLDS`, so a scheme-less host carrying it is
+matched by nothing and all 12 structural features read zero:
+
+| model | recall, `.ru` | recall, `.co` |
+|---|---:|---:|
+| SHIPPED artifact (text only) | 25.3% | 81.7% |
+| C (text only, modern training) | 83.7% | 85.5% |
+| D (C + structural URL features) | 90.3% | **78.6%** |
+
+**Under the `.co` variant the URL features are worth -6.9 points, not
++6.6: arm D lands 6.9 points BELOW the arm that never had them**
+(76 campaigns decided differently, 66 caught only by C, p = 2.96e-11),
+and nominally 3.1 points below the 2012-era artifact the phone is
+still running - but that second comparison does NOT reach significance
+(161 campaigns decided differently, 93 caught only by the shipped
+model, 68 only by D, p = 0.0582), so the claim this report makes is the
+reversal against arm C and not a regression against the phone.
+Which TLD is worse depends on which model is reading. Against a bag of
+words `.ru` is worse (25.3% against 81.7% for the shipped vocabulary), because
+`ru` carries its own weight and `co` carries almost none. Against a model
+that reads the link, `.co` is worse, because it does not change the
+evidence - it deletes it. Neither operator is labelled "the worst case"
+in the table above for that reason.
+
+Both tables are upper bounds on what this attack can do. `tld_swap`
+rewrites the TLD and nothing else, so a link already written
+`https://x.com` becomes `https://x.co` and is still parsed - the scheme
+makes the TLD irrelevant. An attacker who also drops the `https://`,
+which costs nothing and is how most of this corpus writes its links,
+blinds the url block on every message rather than only on the
+scheme-less ones. That operator is not implemented here.
+
+**Under `.ru`, the training data is worth 58 points and the URL features
+6.6.** Both halves of that sentence are conditional on the TLD, and
+section 3c already labels `.ru` the probed worst case for the 2012
+vocabulary: under `.co` the training data is worth 3.8 points instead of
+58, because `.co` barely moves the old model (81.7%) while `.ru`
+destroys it (25.3%). The ordering of the three models is stable only
+for the first two rows. An earlier
 version of this section credited the whole gap to `urlfeat` and called
 porting it to Swift the most costly open item in the project. That was wrong
 in the same way as everything else this report has had to correct: a
@@ -337,8 +393,10 @@ spam corpora rather than from anything resembling modern phishing.
 The URL features are still a real improvement, and paired testing says so:
 C and D disagree on 90 campaigns, 72 of them caught only by D, p = 8.07e-09.
 `brand_mismatch`, `domain_has_hyphen` and `brand_in_subdomain` read the host
-structurally, so they are indifferent to the TLD and to unreadable prose
-around them. But 6.6 points is a refinement, not a rescue. On this
+structurally, so they are indifferent to unreadable prose around them and to
+*which* TLD a host carries - but not, as the `.co` column shows, to whether
+the host is matched at all, which is a weaker property than it sounds.
+And 6.6 points is a refinement, not a rescue. On this
 evidence the lever is the training corpus. One caveat on that reading: the
 URL features were only ever measured *on top of* modern training data, so
 the honest statement is "given modern training data, the URL features add
@@ -357,16 +415,33 @@ that is a real attack class this harness does not cover. The row's value is as
 a measure of how much of the signal lives in the URL text, and `tld_swap` now
 gets most of the way there while keeping the link alive.
 
-**The URL features do not make things worse, and an earlier version of this
-harness said they did.** When the operator mutated links too, arm D fell to
-74.8% against arm C's 90.2%, which looked like the structural features being
-brittle: homoglyphing a hostname zeroes `n_urls`, `brand_mismatch`,
-`domain_has_hyphen` and `brand_in_subdomain` together, and those zeros read as
-*benign* rather than as *missing*. With links preserved, as attackers actually
-leave them, D (94.3%) and C (94.5%) are indistinguishable. The fragility was in
-my operator, not in the model. The failure mode is still worth recording: a
-structural feature that silently takes its benign value when parsing fails is
-a bad default, and a missing-data signal would be safer.
+**The URL features can make things worse, and this section said twice that
+they could not.** The first version of the harness mutated links as well, and
+arm D fell to 74.8% against arm C's 90.2%. That was dismissed as an artifact:
+homoglyphing a hostname zeroes `n_urls`, `brand_mismatch`,
+`domain_has_hyphen` and `brand_in_subdomain` together, those zeros read as
+*benign* rather than as *missing*, and no attacker can do it because the host
+stops resolving. With links preserved, D
+(94.3%) and C (94.5%) are indistinguishable, so the fragility looked
+like my operator's rather than the model's. The dismissal kept the mechanism
+and threw away the conclusion: *a structural feature that silently takes its
+benign value when parsing fails is a bad default.*
+
+That default is mountable after all, and it does not need a homoglyph. A host
+on any TLD outside `data._BARE_TLDS` with no `http://` in front of it is not
+matched at all, so every structural feature reads its benign zero while the
+link resolves normally. `tld_swap .com -> .co` alone costs arm D 6.3
+points (51 campaigns) against 1.2 for `.ru`, and composed with prose
+homoglyphing it is the 6.9-point reversal in the table above. The
+project found this by porting `urlfeat` to Swift and probing a single
+message, not from the data: the deployed model scores
+`ATO: ... ato-gov.pay-now.co` at 0.215 and the same text on `.com` at 0.997.
+A missing-data signal, or a `has_bare_domain_on_unlisted_tld` feature, would
+close it; widening the regex would not, because `data.URL_RE` also decides
+`has_url`, `mask()` and the dedup and campaign keys this report counts with.
+Measured prevalence in natural text: 2.16% of NC State campaigns (72 of
+3,329) and 0.60% of the public corpus carry a registrable domain the url
+block never sees - `.io` x15, `.cc` x7, `.ly` x5, `.co` x5, `.ga` x4.
 
 **The attackers' own junk tag helps the model.** `route_suffix` *raises* arm C's
 recall, 96.9% -> 97.8%, and leaves the shipped model unmoved. `route:N`

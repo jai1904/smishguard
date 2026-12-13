@@ -33,6 +33,12 @@ five prose campaigns keep their URL in ASCII. `homoglyph_script_and_url` breaks
 that rule on purpose, to price the URL features; it is not an attack anyone can
 mount. `tld_swap` is the mountable version of the same idea - it leaves the link
 working and merely registers it somewhere else.
+
+`tld_swap_unlisted` is the same move onto `.co`, and it is strictly stronger
+against the deployed arm: a scheme-less host on a TLD outside `data._BARE_TLDS`
+is matched by nothing, so all 12 structural URL features read zero while the
+link still works. `.ru` is in that list and `.co` is not, which is the whole
+difference, and it is free either way.
 """
 from __future__ import annotations
 
@@ -179,9 +185,44 @@ def tld_swap(text: str, tld: str = "ru") -> str:
     return re.sub(r"\.com\b", f".{tld}", text, flags=re.I)
 
 
+def tld_swap_unlisted(text: str) -> str:
+    """`tld_swap`, but onto a TLD the bare-domain branch does not recognise.
+
+    Costs an attacker exactly what `.ru` costs - a registrar choice - and
+    additionally switches off every structural URL feature. `data.URL_RE`
+    matches a scheme-less host only when its TLD is in `_BARE_TLDS`, which
+    deliberately excludes two-letter TLDs that collide with ordinary words
+    after a missing space. `.co` is one of them, so `urlfeat.hosts` returns
+    nothing and all 12 features read zero on a message that still carries a
+    working link.
+
+    Measured 2026-12-13 on the deployed arm D: the ATO probe message scores
+    0.997 on `.com`, 0.997 on `.net`, 0.992 on `.xyz` and **0.215** on `.co`.
+    This is why `.ru` was not the worst mountable case for arm D - `ru` is in
+    the list, so the swap leaves the URL block intact and only removes the
+    `com` token.
+
+    Which of the two is worse depends on the model, so neither is labelled
+    "the worst case" any more. Against the text-only arms `.ru` is worse,
+    because `ru` carries its own positive weight from the 2012 corpus; against
+    the arms that read the link, `.co` is worse, because it deletes the
+    evidence rather than changing it. Composed with all-prose homoglyphing:
+    arm A 21.4% under `.ru` against 83.5% under `.co`, arm D 90.3% against
+    78.6%. Adding URL features therefore trades a natural-distribution gain
+    for a new way to be blinded - arm D's 78.6% is below arm C's 85.5%, and
+    arm C never had the features to switch off.
+    """
+    return tld_swap(text, tld="co")
+
+
 def homoglyph_prose_and_tld(text: str) -> str:
-    """The realistic worst case: prose substituted, link working, host elsewhere."""
+    """Prose substituted, link working, host elsewhere, URL features intact."""
     return tld_swap(homoglyph_script_max(text))
+
+
+def homoglyph_prose_and_tld_unlisted(text: str) -> str:
+    """The worst mountable case: the above, with the URL block blinded too."""
+    return tld_swap_unlisted(homoglyph_script_max(text))
 
 
 OPERATORS = {
@@ -189,7 +230,10 @@ OPERATORS = {
     "homoglyph_script, 1 word (ticker family's shape)": homoglyph_script,
     "homoglyph_script, all prose (observed in prose)": homoglyph_script_max,
     "tld_swap .com -> .ru (mountable, free)": tld_swap,
-    "homoglyph prose + tld_swap (mountable worst case)": homoglyph_prose_and_tld,
+    "tld_swap .com -> .co (free, blinds the url block)": tld_swap_unlisted,
+    "homoglyph prose + tld_swap .ru (mountable)": homoglyph_prose_and_tld,
+    "homoglyph prose + tld_swap .co (mountable, blinds url block)":
+        homoglyph_prose_and_tld_unlisted,
     "homoglyph_script + link (NOT mountable)": homoglyph_script_and_url,
     "pad_whitespace": pad_whitespace,
     "route_suffix": route_suffix,

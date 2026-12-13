@@ -315,9 +315,14 @@ enum BrandData {{
     ]
 
     from smishguard import adversarial as adv
+    # The two `_unlisted` operators matter most here: they produce the shape
+    # where `hosts()` returns nothing at all, so parity has to hold on the
+    # empty case as well as the parsed one.
     OPERATORS = [adv.homoglyph_ascii, adv.homoglyph_script,
                  adv.homoglyph_script_max, adv.pad_whitespace,
-                 adv.route_suffix, adv.tld_swap, adv.homoglyph_prose_and_tld]
+                 adv.route_suffix, adv.tld_swap, adv.tld_swap_unlisted,
+                 adv.homoglyph_prose_and_tld,
+                 adv.homoglyph_prose_and_tld_unlisted]
 
     corpus = dedup(load_all())
     texts = corpus["text"].astype(str).tolist() + PROBES + UNICODE_EDGE

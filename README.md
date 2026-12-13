@@ -436,10 +436,13 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       to CommBank is not a thing you can count dots to answer, and the
       extension never goes to the network. The list is now compiled in
       (MPL-2.0, 7,315 rules including 444 punycode forms the Python side gets
-      for free from IDNA decoding), with parity asserted over **35,804
+      for free from IDNA decoding), with parity asserted over **42,462
       rows**: the public corpus, every NC State campaign representative under
-      all seven adversarial operators, and zero-width/combining/Cyrillic edge
-      cases — **0 host mismatches, 0 feature-vector mismatches**. That last
+      all nine adversarial operators, and zero-width/combining/Cyrillic edge
+      cases — **0 host mismatches, 0 feature-vector mismatches**. Two of
+      those operators exist because of this port: they swap a host onto a TLD
+      the bare-domain branch does not match, so `hosts()` returns nothing and
+      parity has to hold on the empty case too. That last
       population is the one that matters: ICU and Python need not agree on
       `\b`, and `BRAND_RE`, `CONFUSABLE` and `URL_RE` all depend on it, so
       mostly-ASCII 2012 text could never have tested it.
@@ -477,6 +480,36 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       equal-length words were ordered by hash randomisation and every `1
       word` row drifted between runs. Now a total order, byte-identical
       across `PYTHONHASHSEED` values. No headline number depended on it
+- [x] **The URL features can be switched off for the price of a domain
+      registration, and then arm D is worse than the arm without them**
+      (`reports/adversarial.md` §3d). `data.URL_RE` matches a host with no
+      `http://` in front of it only when its TLD is in `_BARE_TLDS`, a list
+      that deliberately excludes two-letter TLDs colliding with ordinary
+      words after a missing space (`"mail id.convey"`, `"Si.como no"`).
+      `.co` is one of them. So `ato-gov.pay-now.co` yields **no host**, all
+      12 structural features read their benign zero, and the deployed model
+      scores that message **0.215** where the same text on `.com` scores
+      0.997. Composed with prose homoglyphing it is not a probe artifact:
+      arm D holds **78.6%** against arm C's **85.5%** — *adding* the URL
+      features costs 6.9 points under the attack aimed at them, where they
+      gain 6.6 under the `.ru` swap that leaves them intact. Which TLD is
+      worst depends on which model reads it, so neither is labelled "the
+      worst case" any more. Found by porting `urlfeat` to Swift and probing
+      one message, not from the data — in natural text the shape is 2.16% of
+      NC State campaigns and 0.60% of the public corpus (`.io` ×15, `.cc`
+      ×7, `.ly` ×5, `.co` ×5, `.ga` ×4). **Not fixed, deliberately**: the
+      exclusion is sound, and `URL_RE` also decides `has_url`, `mask()` and
+      the dedup and campaign keys every report counts with, so widening it
+      means giving `urlfeat` its own regex and re-measuring everything. The
+      honest fix is a missing-data signal, because a structural feature that
+      takes its benign value when parsing fails is the actual defect —
+      §3d had already written that sentence and then dismissed it as
+      unmountable. **Arm D still ships**: arm C is not an alternative at
+      48.3% Australian false positives, and the artifact the phone is running
+      today is at 82.8%. One caveat the report states and this entry should
+      not bury: arm D is 3.1 points under that artifact on the `.co`
+      composite, but at **p = 0.058** — the significant comparison is the
+      reversal against arm C (p = 3e-11), not a regression against the phone
 - [ ] **Australian benign data in *training* — diagnosed; slow, not blocked**
       (`reports/au_precision.md`). Arm C flags 48.3% of the legitimate
       Australian 58, and none of the three obvious explanations is the
@@ -530,11 +563,14 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       leaves 12.7% — so the neutral middle is the number to quote. Three
       further findings. (1) **What carries the robustness is the training
       data, not the architecture.** On the same 814 held-out items under the
-      harshest composite, retraining is worth **+58.4 points** (25.3% → 83.7%)
-      and the structural URL features a further **+6.6** (→ 90.3%, p=8e-09) —
-      so, given modern training data, the features add 6.6. An earlier draft
-      credited the whole gap to `urlfeat`; arm C is a bag of words with no
-      structural feature and holds 83.7%. (2) `confusable_word` catches 100%
+      prose-plus-`.ru` composite, retraining is worth **+58.4 points** (25.3%
+      → 83.7%) and the structural URL features a further **+6.6** (→ 90.3%,
+      p=8e-09) — so, given modern training data, the features add 6.6. An
+      earlier draft credited the whole gap to `urlfeat`; arm C is a bag of
+      words with no structural feature and holds 83.7%. Both figures are
+      conditional on the TLD, which the entry below measures: swap to `.co`
+      instead and retraining is worth 3.8 points, not 58.4, while the URL
+      features turn **negative**. (2) `confusable_word` catches 100%
       of the 28 ASCII capital-I campaigns (circularly — the selector is a
       subset of the detector) and **0% of the 9 `BENDlGO` campaigns**, 0% of
       any cross-script shape. That blind spot does more than fail to detect:

@@ -38,6 +38,7 @@ _spec.loader.exec_module(rx)
 from smishguard.adversarial import (  # noqa: E402
     ASCII_HOMOGLYPH, OPERATORS, SCRIPT_HOMOGLYPH, homoglyph_script_max,
     script_mixed_word, tld_swap as adv_tld_swap,
+    tld_swap_unlisted as adv_tld_swap_unlisted,
 )
 from smishguard.data import dedup, load_all  # noqa: E402
 from smishguard import homoglyph  # noqa: E402
@@ -239,6 +240,10 @@ def main() -> int:
         "D (+ URL features)": build_with_url_features().fit(train_c["text"], y),
         "E (+ override)": StructuralOverride().fit(train_c["text"], y),
     }
+
+    SHIPPED, ARM_C, ARM_D = ("SHIPPED artifact", "C (text only)",
+                             "D (+ URL features)")
+    HOLDOUT = "SHIPPED artifact, on the arms' holdout"
 
     def scores(model, texts):
         if model.startswith("SHIPPED artifact"):
@@ -545,13 +550,24 @@ def main() -> int:
         w(f"| {r['model']} | `{r['op']}` | {r['n']:,} | {r['clean']:.1%} | {r['pert']:.1%} "
           f"| {r['broke']} | {r['fixed']} | {r['p']:.3g} |")
     w("")
+    # Exact model name, and exactly one operator match. This used to be a
+    # prefix test taking the first hit, which quietly meant something: there
+    # are two models whose name starts with "SHIPPED" - the full corpus and
+    # the arms' holdout - so every sentence below was reading the full-corpus
+    # row because it happened to be emitted first.
     def row(model, frag):
-        return next(r for r in rows if r["model"].startswith(model) and frag in r["op"])
-    sp = row("SHIPPED", "all prose")
-    sc = row("SHIPPED", "prose + tld_swap")
-    stld = row("SHIPPED", "tld_swap .com")
-    w("Read the last three homoglyph rows together, because separately each one")
-    w("misleads.\n")
+        hits = [r for r in rows if r["model"] == model and frag in r["op"]]
+        if len(hits) != 1:
+            raise SystemExit(
+                f"row({model!r}, {frag!r}) matched {len(hits)} of "
+                f"{len(rows)} rows: " + "; ".join(h["op"] for h in hits)
+                + " - name the model exactly and disambiguate the fragment")
+        return hits[0]
+    sp = row(SHIPPED, "all prose")
+    sc = row(SHIPPED, "prose + tld_swap .ru")
+    stld = row(SHIPPED, "tld_swap .com -> .ru")
+    w("Read `all prose`, `tld_swap .com -> .ru` and their composite together,")
+    w("because separately each one misleads.\n")
     w(f"**Substituting the prose alone costs {100*(sp['clean']-sp['pert']):.1f} points** - {sp['clean']:.1%} to {sp['pert']:.1%} for the")
     w(f"shipped model. **Moving the host alone costs {100*(stld['clean']-stld['pert']):.1f} points** - {stld['pert']:.1%}. Doing")
     w(f"**both costs {100*(sc['clean']-sc['pert']):.1f} points: {sc['clean']:.1%} to {sc['pert']:.1%}**, {sc['broke']} campaigns broken, p = {sc['p']:.3g}.")
@@ -603,6 +619,11 @@ def main() -> int:
     w("and adds nothing, so there is no coefficient to probe for and no favourable")
     w("choice being made. A real campaign in this corpus already uses it: the UPS")
     w("message from section 3a, on `ups-tracking.eu`.\n")
+    w("Neutral *for a bag of words*, which is the model this section scores. For an")
+    w("arm that reads the link `.eu` is not neutral at all - like `.co` and unlike")
+    w("`.ru` or `.top`, it sits outside `data._BARE_TLDS`, so a scheme-less host")
+    w("carrying it is matched by nothing and the 12 structural features read zero")
+    w("as well. Section 3d measures that effect on its own.\n")
     w("| operator, within the `.com` stratum | recall | broke | p |")
     w("|---|---:|---:|---:|")
     w(f"| clean | {_cbase.mean():.1%} | - | - |")
@@ -620,15 +641,23 @@ def main() -> int:
     w("sends a handful of test messages finds the second. One who does not, gets")
     w("the first. The honest headline is the model-neutral middle.\n")
 
-    dc = row("D", "prose + tld_swap")
-    sm = next(r for r in rows if r["model"].endswith("arms' holdout")
-              and "prose + tld_swap" in r["op"])
-    cc = row("C", "prose + tld_swap")
-    nb_cd, nc_cd, p_cd = mcnemar(
-        np.asarray(scores("C (text only)", [adv_tld_swap(homoglyph_script_max(t))
-                                            for t in held["arms C/D/E"]])) >= THR,
-        np.asarray(scores("D (+ URL features)", [adv_tld_swap(homoglyph_script_max(t))
-                                                 for t in held["arms C/D/E"]])) >= THR)
+    dc = row(ARM_D, "prose + tld_swap .ru")
+    sm = row(HOLDOUT, "prose + tld_swap .ru")
+    cc = row(ARM_C, "prose + tld_swap .ru")
+    # The same composite onto a TLD the bare-domain branch does not match.
+    dco = row(ARM_D, "prose + tld_swap .co")
+    cco = row(ARM_C, "prose + tld_swap .co")
+    sco = row(HOLDOUT, "prose + tld_swap .co")
+    def _flag(model, op):
+        return np.asarray(scores(model, [op(homoglyph_script_max(t))
+                                         for t in held["arms C/D/E"]])) >= THR
+    nb_cd, nc_cd, p_cd = mcnemar(_flag(ARM_C, adv_tld_swap),
+                                 _flag(ARM_D, adv_tld_swap))
+    # The reversal is the report's headline, so it gets the same paired test.
+    nb_co, nc_co, p_co = mcnemar(_flag(ARM_C, adv_tld_swap_unlisted),
+                                 _flag(ARM_D, adv_tld_swap_unlisted))
+    nb_sd, nc_sd, p_sd = mcnemar(_flag(HOLDOUT, adv_tld_swap_unlisted),
+                                 _flag(ARM_D, adv_tld_swap_unlisted))
     w("### 3d. What actually carries the robustness, and it is not the URL features\n")
     w(f"On the same {sm['n']:,} held-out items under the composite attack:\n")
     w("| model | recall | gained over the row above |")
@@ -637,7 +666,44 @@ def main() -> int:
     w(f"| C (text only, retrained with modern malicious) | {cc['pert']:.1%} | +{100*(cc['pert']-sm['pert']):.1f} points |")
     w(f"| D (C + structural URL features) | {dc['pert']:.1%} | +{100*(dc['pert']-cc['pert']):.1f} points |")
     w("")
-    w(f"**The training data is worth {100*(cc['pert']-sm['pert']):.0f} points and the URL features {100*(dc['pert']-cc['pert']):.1f}.** An earlier")
+    w("Then the same composite again, swapping onto `.co` instead of `.ru`. The")
+    w("attacker's cost is identical - it is a registrar choice either way - but")
+    w("`.co` is not in `data._BARE_TLDS`, so a scheme-less host carrying it is")
+    w("matched by nothing and all 12 structural features read zero:\n")
+    w("| model | recall, `.ru` | recall, `.co` |")
+    w("|---|---:|---:|")
+    w(f"| SHIPPED artifact (text only) | {sm['pert']:.1%} | {sco['pert']:.1%} |")
+    w(f"| C (text only, modern training) | {cc['pert']:.1%} | {cco['pert']:.1%} |")
+    w(f"| D (C + structural URL features) | {dc['pert']:.1%} | **{dco['pert']:.1%}** |")
+    w("")
+    w(f"**Under the `.co` variant the URL features are worth {100*(dco['pert']-cco['pert']):+.1f} points, not")
+    w(f"{100*(dc['pert']-cc['pert']):+.1f}: arm D lands {100*(cco['pert']-dco['pert']):.1f} points BELOW the arm that never had them**")
+    w(f"({nb_co + nc_co} campaigns decided differently, {nb_co} caught only by C, p = {p_co:.3g}),")
+    w(f"and nominally {100*(sco['pert']-dco['pert']):.1f} points below the 2012-era artifact the phone is")
+    w(f"still running - but that second comparison does NOT reach significance")
+    w(f"({nb_sd + nc_sd} campaigns decided differently, {nb_sd} caught only by the shipped")
+    w(f"model, {nc_sd} only by D, p = {p_sd:.3g}), so the claim this report makes is the")
+    w("reversal against arm C and not a regression against the phone.")
+    w("Which TLD is worse depends on which model is reading. Against a bag of")
+    w(f"words `.ru` is worse ({sm['pert']:.1%} against {sco['pert']:.1%} for the shipped vocabulary), because")
+    w("`ru` carries its own weight and `co` carries almost none. Against a model")
+    w("that reads the link, `.co` is worse, because it does not change the")
+    w("evidence - it deletes it. Neither operator is labelled \"the worst case\"")
+    w("in the table above for that reason.\n")
+    w("Both tables are upper bounds on what this attack can do. `tld_swap`")
+    w("rewrites the TLD and nothing else, so a link already written")
+    w("`https://x.com` becomes `https://x.co` and is still parsed - the scheme")
+    w("makes the TLD irrelevant. An attacker who also drops the `https://`,")
+    w("which costs nothing and is how most of this corpus writes its links,")
+    w("blinds the url block on every message rather than only on the")
+    w("scheme-less ones. That operator is not implemented here.\n")
+    w(f"**Under `.ru`, the training data is worth {100*(cc['pert']-sm['pert']):.0f} points and the URL features")
+    w(f"{100*(dc['pert']-cc['pert']):.1f}.** Both halves of that sentence are conditional on the TLD, and")
+    w(f"section 3c already labels `.ru` the probed worst case for the 2012")
+    w(f"vocabulary: under `.co` the training data is worth {100*(cco['pert']-sco['pert']):.1f} points instead of")
+    w(f"{100*(cc['pert']-sm['pert']):.0f}, because `.co` barely moves the old model ({sco['pert']:.1%}) while `.ru`")
+    w(f"destroys it ({sm['pert']:.1%}). The ordering of the three models is stable only")
+    w("for the first two rows. An earlier")
     w("version of this section credited the whole gap to `urlfeat` and called")
     w("porting it to Swift the most costly open item in the project. That was wrong")
     w("in the same way as everything else this report has had to correct: a")
@@ -649,8 +715,10 @@ def main() -> int:
     w("The URL features are still a real improvement, and paired testing says so:")
     w(f"C and D disagree on {nb_cd + nc_cd} campaigns, {nc_cd} of them caught only by D, p = {p_cd:.3g}.")
     w("`brand_mismatch`, `domain_has_hyphen` and `brand_in_subdomain` read the host")
-    w("structurally, so they are indifferent to the TLD and to unreadable prose")
-    w(f"around them. But {100*(dc['pert']-cc['pert']):.1f} points is a refinement, not a rescue. On this")
+    w("structurally, so they are indifferent to unreadable prose around them and to")
+    w("*which* TLD a host carries - but not, as the `.co` column shows, to whether")
+    w("the host is matched at all, which is a weaker property than it sounds.")
+    w(f"And {100*(dc['pert']-cc['pert']):.1f} points is a refinement, not a rescue. On this")
     w("evidence the lever is the training corpus. One caveat on that reading: the")
     w("URL features were only ever measured *on top of* modern training data, so")
     w("the honest statement is \"given modern training data, the URL features add")
@@ -659,25 +727,42 @@ def main() -> int:
     w("Australian 58.\n")
     w("Three further results worth recording:\n")
     w("**The unmountable row is a bound, not an attack.** Substituting inside the URL")
-    w(f"as well collapses the shipped model to {row('SHIPPED', 'NOT mountable')['pert']:.1%}. No attacker can do this with")
+    w(f"as well collapses the shipped model to {row(SHIPPED, 'NOT mountable')['pert']:.1%}. No attacker can do this with")
     w("this operator, which mutates every character including the TLD, so the host")
     w("stops resolving. The narrower true statement is that *this* operator cannot be")
     w("mounted - punycode IDN homograph domains are registrable and do resolve, and")
     w("that is a real attack class this harness does not cover. The row's value is as")
     w("a measure of how much of the signal lives in the URL text, and `tld_swap` now")
     w("gets most of the way there while keeping the link alive.\n")
-    w("**The URL features do not make things worse, and an earlier version of this")
-    w("harness said they did.** When the operator mutated links too, arm D fell to")
-    w("74.8% against arm C's 90.2%, which looked like the structural features being")
-    w("brittle: homoglyphing a hostname zeroes `n_urls`, `brand_mismatch`,")
-    w("`domain_has_hyphen` and `brand_in_subdomain` together, and those zeros read as")
-    w("*benign* rather than as *missing*. With links preserved, as attackers actually")
-    w(f"leave them, D ({row('D', 'all prose')['pert']:.1%}) and C ({row('C', 'all prose')['pert']:.1%}) are indistinguishable. The fragility was in")
-    w("my operator, not in the model. The failure mode is still worth recording: a")
-    w("structural feature that silently takes its benign value when parsing fails is")
-    w("a bad default, and a missing-data signal would be safer.\n")
+    w("**The URL features can make things worse, and this section said twice that")
+    w("they could not.** The first version of the harness mutated links as well, and")
+    w("arm D fell to 74.8% against arm C's 90.2%. That was dismissed as an artifact:")
+    w("homoglyphing a hostname zeroes `n_urls`, `brand_mismatch`,")
+    w("`domain_has_hyphen` and `brand_in_subdomain` together, those zeros read as")
+    w("*benign* rather than as *missing*, and no attacker can do it because the host")
+    w("stops resolving. With links preserved, D")
+    w(f"({row(ARM_D, 'all prose')['pert']:.1%}) and C ({row(ARM_C, 'all prose')['pert']:.1%}) are indistinguishable, so the fragility looked")
+    w("like my operator's rather than the model's. The dismissal kept the mechanism")
+    w("and threw away the conclusion: *a structural feature that silently takes its")
+    w("benign value when parsing fails is a bad default.*\n")
+    w("That default is mountable after all, and it does not need a homoglyph. A host")
+    w("on any TLD outside `data._BARE_TLDS` with no `http://` in front of it is not")
+    w("matched at all, so every structural feature reads its benign zero while the")
+    d_co, d_ru = row(ARM_D, "tld_swap .com -> .co"), row(ARM_D, "tld_swap .com -> .ru")
+    w(f"link resolves normally. `tld_swap .com -> .co` alone costs arm D {100*(d_co['clean']-d_co['pert']):.1f}")
+    w(f"points ({d_co['broke']} campaigns) against {100*(d_ru['clean']-d_ru['pert']):.1f} for `.ru`, and composed with prose")
+    w(f"homoglyphing it is the {100*(cco['pert']-dco['pert']):.1f}-point reversal in the table above. The")
+    w("project found this by porting `urlfeat` to Swift and probing a single")
+    w("message, not from the data: the deployed model scores")
+    w("`ATO: ... ato-gov.pay-now.co` at 0.215 and the same text on `.com` at 0.997.")
+    w("A missing-data signal, or a `has_bare_domain_on_unlisted_tld` feature, would")
+    w("close it; widening the regex would not, because `data.URL_RE` also decides")
+    w("`has_url`, `mask()` and the dedup and campaign keys this report counts with.")
+    w("Measured prevalence in natural text: 2.16% of NC State campaigns (72 of")
+    w("3,329) and 0.60% of the public corpus carry a registrable domain the url")
+    w("block never sees - `.io` x15, `.cc` x7, `.ly` x5, `.co` x5, `.ga` x4.\n")
     w("**The attackers' own junk tag helps the model.** `route_suffix` *raises* arm C's")
-    w(f"recall, {row('C', 'route_suffix')['clean']:.1%} -> {row('C', 'route_suffix')['pert']:.1%}, and leaves the shipped model unmoved. `route:N`")
+    w(f"recall, {row(ARM_C, 'route_suffix')['clean']:.1%} -> {row(ARM_C, 'route_suffix')['pert']:.1%}, and leaves the shipped model unmoved. `route:N`")
     w(f"appears in {route_n} NC State messages and in **{route_ham} of the {route_ham_n:,} benign")
     w("messages** across the public ham and the private real-SMS corpus, so the")
     w("tokeniser learned it as a scam marker. (\"All malicious\" would have been")
