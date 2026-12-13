@@ -72,6 +72,7 @@ the point estimate a long way:
 | C. + benign + modern malicious | 178/184 | 96.7% | 93.1% – 98.5% |
 | D. C + structural URL features | 177/184 | 96.2% | 92.4% – 98.1% |
 | E. D + verified-brand override | 177/184 | 96.2% | 92.4% – 98.1% |
+| F. D, but urlfeat parses any TLD | 182/184 | 98.9% | 96.1% – 99.7% |
 
 **The model actually on the phone catches 92.4% of real Australian attacks it
 has never seen.** That row is `artifacts/model.json`, not arm A. The two are
@@ -92,6 +93,39 @@ The URL features and the override were built to cut false positives, and
 `reports/retrain.md` shows they do. This set says they cost nothing in recall;
 it does not say they add any.
 
+**Arm F is the first arm whose point estimate rises here - and that is all
+it is.** It catches 182/184 against arm
+D's 177, and paired rather than by overlapping bounds: F and D disagree on
+7 campaigns (D caught 1, F caught 6), exact p = 0.125;
+against arm C, 6 discordant (C caught 1, F caught 5), p = 0.219.
+Read those p-values before the percentages: on a 184-campaign set a
+5-campaign gain is not separable from chance, so the honest
+claim is that arm F does not cost recall here and may add some. The
+reason to prefer it is the paired D-against-F comparison in
+`reports/adversarial.md` section 3d, under the attack arm F exists to
+answer - not this table. That report's own figures are deliberately
+not restated here; two of them were quoted once and went stale the
+next time the harness ran.
+
+Arm F changes what `urlfeat` parses, not what it computes: the same 12
+features over a url pattern that accepts a scheme-less host on any TLD the
+public suffix list recognises. It was designed entirely on the training
+split, with an assert that no Australian row was in the population used
+to choose it.
+
+This table has now been generated twice for arm F, so "one look" would be
+false. The first run carried three defects, all found by asserting
+properties over the corpora rather than by looking at anything Australian:
+the suffix gate also applied to `http://` hosts, and an IPv4 literal has
+no public suffix, so every raw-IP link vanished and `host_is_ip` was
+fitted on zeros; an email local part parsed as a bare domain and doubled
+`n_urls`; and `SCHEME` allows dots, so "below.https://host" read as a
+scheme and returned the host a second time. Nothing about which of these
+184 campaigns moved was examined, then or now - that is the part that
+would have made the second look a selection.
+Australian false positives are unchanged at 34.5%, identical to arm D,
+which is the number that would have killed it.
+
 ## 3. The negatives stay separate, deliberately
 
 | arm | flags of the 58 legitimate AU messages |
@@ -102,6 +136,7 @@ it does not say they add any.
 | C. + benign + modern malicious | 48.3% |
 | D. C + structural URL features | 34.5% |
 | E. D + verified-brand override | 22.4% |
+| F. D, but urlfeat parses any TLD | 34.5% |
 
 These are **not** merged with the 192 into one F1 or AUC, and that is a
 methodological choice, not an omission. The 58 come from one Australian
@@ -162,6 +197,7 @@ anywhere in training - is the conservative figure:
 | C. + benign + modern malicious | 96.7% | 97.0% |
 | D. C + structural URL features | 96.2% | 95.7% |
 | E. D + verified-brand override | 96.2% | 95.7% |
+| F. D, but urlfeat parses any TLD | 98.9% | 98.8% |
 
 Arm C holds at 97.0% and the shipped arm A at 89.6%, so the headline is not
 resting on template relatives.
@@ -186,6 +222,7 @@ the mean probability shift and flip count alongside it:
 | C. + benign + modern malicious | 96.7% | 96.7% | +0.0 pp | 0.0035 | 0.110 | 0 |
 | D. C + structural URL features | 96.2% | 96.2% | +0.0 pp | 0.0016 | 0.105 | 0 |
 | E. D + verified-brand override | 96.2% | 96.2% | +0.0 pp | 0.0016 | 0.105 | 0 |
+| F. D, but urlfeat parses any TLD | 98.9% | 99.5% | +0.5 pp | 0.0018 | 0.107 | 1 |
 
 One caveat on this check: these texts also carry multi-space padding, and
 matching the ham pipeline means collapsing that too, so the perturbation is

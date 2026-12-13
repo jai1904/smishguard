@@ -187,6 +187,38 @@ AUTHORITY_CHARS = re.compile(r"[A-Za-z0-9._\-@:]+")
 # A url beginning, used to re-split a greedy match that swallowed a second one.
 URL_START = re.compile(r"https?://|www\.", re.I)
 
+# urlfeat's OWN url pattern, used only when `any_tld=True`.
+#
+# `data.URL_RE` matches a scheme-less host only when its TLD is in
+# `_BARE_TLDS`, a deliberately short list: two-letter TLDs that collide with
+# ordinary English after a missing space ("mail id.convey", "Si.como no") are
+# excluded, and that exclusion is right for what URL_RE is for. The cost,
+# measured in `reports/adversarial.md` section 3d, is that a lure opts out of
+# all 12 structural features by dropping `http://` and registering on `.co`:
+# 1,720 of 2,459 NC State training campaigns with a parsed host lose it that
+# way, for the price of a domain.
+#
+# This pattern widens only the bare-domain branch, to any dotted token, and
+# hands the decision about whether that token is a registrable domain to the
+# public suffix list instead of to a TLD list. Nothing is curated, so nothing
+# is selected on - the cost is that missing-space artifacts whose tail happens
+# to be a real TLD (`.you`, `.so`, `.love`) now parse as hosts, which is a
+# measured cost rather than an assumed one.
+#
+# `data.URL_RE` is NOT touched. It decides `has_url`, `mask()` and the dedup
+# and campaign keys every report counts with.
+URL_RE_ANY_TLD = re.compile(
+    r"""(?xi)
+    (?:
+        (?:https?://|www\.)[^\s<>"']+               # explicit scheme or www host
+      | \b
+        [a-z0-9](?:[a-z0-9-]*[a-z0-9])?             # label
+        (?:\.[a-z0-9-]+)+                           # at least one more label
+        (?:/[^\s<>"']*)?                            # optional path
+    )
+    """
+)
+
 
 def _host_at(text: str, off: int) -> str | None:
     """Host actually contacted by the URL starting at `off`, or None.
@@ -219,8 +251,13 @@ def _host_at(text: str, off: int) -> str | None:
     return _trim_to_valid_suffix(hm.group(0).lower().strip("."))
 
 
-def hosts(text: str) -> list[str]:
+def hosts(text: str, *, any_tld: bool = False) -> list[str]:
     """Hosts of every URL in `text`.
+
+    `any_tld=False` is arm D, the deployed behaviour, and is byte-for-byte
+    what it always was. `any_tld=True` swaps `data.URL_RE` for
+    `URL_RE_ANY_TLD` so a scheme-less host is parsed whatever its TLD; see
+    that pattern's comment for why the default cannot simply be changed.
 
     Reads the host from URL_RE's matched span, but does NOT trust the span's
     extent in either direction.
@@ -243,7 +280,8 @@ def hosts(text: str) -> list[str]:
     hosts.
     """
     out = []
-    for m in URL_RE.finditer(text):
+    ex = _extractor() if any_tld else None
+    for m in (URL_RE_ANY_TLD if any_tld else URL_RE).finditer(text):
         span = m.group(0)
         # Offsets, in `text`, of every url beginning inside this span. A span
         # usually holds exactly one; a greedy match holds more. A `www.` that
@@ -257,15 +295,52 @@ def hosts(text: str) -> list[str]:
             starts.insert(0, m.start())
         for start in starts:
             sm = SCHEME.match(text, start)
-            h = _host_at(text, sm.end() if sm else start)
-            if h:
-                out.append(h)
+            # Only the WIDE pattern's bare branch needs policing. The
+            # `https?://` and `www.` branches are identical in both patterns,
+            # so anything reached through them must behave exactly as arm D
+            # behaves or the two arms differ for no reason.
+            bare = any_tld and URL_START.match(text, start) is None
+            if bare:
+                # An email local part is a dotted token followed by `@`.
+                # `_host_at` reads the authority through the `@` and returns
+                # the mail domain, which `finditer` then matches again on its
+                # own - `john.smith@gmail.com` yielded gmail.com twice and
+                # doubled `n_urls`. The narrow pattern never saw this because
+                # `smith` is not a TLD in `_BARE_TLDS`.
+                me = URL_RE_ANY_TLD.match(text, start)
+                if me and text[me.end():me.end() + 1] == "@":
+                    continue
+            # A bare start has no scheme by construction - URL_START did not
+            # match there. Consulting SCHEME anyway reads one in, because its
+            # pattern `[a-z][a-z0-9+.-]*://` allows dots in the scheme name:
+            # where a sentence runs straight into a link, "below.https://host"
+            # parses as scheme "below.https" and hands back the host, which
+            # the next match then finds again. Arm D never saw this because
+            # `https` is not a TLD in `_BARE_TLDS`, so the span never existed.
+            h = _host_at(text, start if bare else (sm.end() if sm else start))
+            if not h:
+                continue
+            if bare and not ex(h).suffix:
+                # The narrow pattern needed no validity test: its bare branch
+                # could only match a known TLD, so anything it produced was a
+                # domain. The wide one matches `4.87` and `e.g` too, and
+                # `_trim_to_valid_suffix` hands back its input unchanged when
+                # nothing validates, so the check has to be explicit.
+                #
+                # Scheme and `www.` hosts are deliberately NOT gated. An IPv4
+                # literal has no public suffix, so gating them dropped
+                # `http://203.0.113.5/login` entirely: `host_is_ip` would have
+                # been fitted on nothing but zeros, and a raw-IP link would
+                # have blinded this arm completely - the same free bypass this
+                # arm exists to close, reintroduced by its own fix.
+                continue
+            out.append(h)
     return out
 
 
-def features(text: str) -> dict[str, float]:
+def features(text: str, *, any_tld: bool = False) -> dict[str, float]:
     ex = _extractor()
-    hs = hosts(text)
+    hs = hosts(text, any_tld=any_tld)
     low = text.lower()
     f = {k: 0.0 for k in FEATURES}
     f["n_urls"] = float(len(hs))
@@ -337,5 +412,5 @@ def features(text: str) -> dict[str, float]:
     return f
 
 
-def matrix(texts) -> list[list[float]]:
-    return [[features(t)[k] for k in FEATURES] for t in texts]
+def matrix(texts, *, any_tld: bool = False) -> list[list[float]]:
+    return [[features(t, any_tld=any_tld)[k] for k in FEATURES] for t in texts]

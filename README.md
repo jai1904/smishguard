@@ -374,6 +374,27 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       verification, shorteners, subdomain depth, homoglyphs, all offline.
       Australian false positives 48.3% → **34.5%**, recall 97.6%. Helps,
       nowhere near enough
+- [x] **Arm F: let the public suffix list decide what a domain is, not a TLD
+      list** (`urlfeat.URL_RE_ANY_TLD`). Arm D's 12 features could be switched
+      off for the price of a domain — see the bypass entry below — so arm F
+      computes the same 12 over a url pattern that parses a scheme-less host
+      on any TLD the PSL recognises. `data.URL_RE` is left frozen, since it
+      decides `has_url`, `mask()` and the dedup and campaign keys every report
+      counts with. Result: held-out Australian phishing recall 96.2% →
+      **98.9%**, Australian false positives **unchanged at 34.5%**, and under
+      the attack it was built for, **90.0% against arm D's 78.6%** — paired,
+      99 campaigns caught only by F against 6 only by D, **p = 8e-23**. Arm
+      D's recall swings 11.7 points on the attacker's choice of TLD; arm F's
+      swings 0.2. Costs, not hidden: corpus F1 0.943 → 0.942, NC State
+      holdout 97.6% → 97.5%, held-out benign false positives identical at
+      2.0%, and 0.5 points behind arm D under the `.ru` composite. Designed
+      entirely on the training split, with an assert that no Australian row
+      was present. Three defects in the first version were caught by
+      asserting invariants over all 18,725 messages, not by any test: the
+      suffix gate ate IPv4 hosts so `host_is_ip` fitted on zeros and a raw-IP
+      link bypassed the arm completely, an email local part doubled `n_urls`,
+      and `SCHEME` accepting dots made `below.https://host` return its host
+      twice
 - [x] Let structure overrule text (`StructuralOverride`) — hypothesis
       confirmed. Australian false positives 34.5% → **22.4%** at **no cost to
       recall** (97.6%), and the "brand verified yet still flagged" category
@@ -527,7 +548,16 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       out at **3.9%** of what the attack blinds and is undone by not using a
       hyphen. The attack reaches **69.9% of NC State campaigns that have a
       parsed host**, so the only real fix is giving `urlfeat` its own regex —
-      a new arm and a full re-measure, not a patch. **Arm D still ships**: arm C is not an alternative at
+      a new arm and a full re-measure, not a patch. **That arm is built and
+      measured: arm F, above.** It holds 90.0% where arm D holds 78.6% under
+      this attack (99 campaigns caught only by F, p = 8e-23), raises held-out
+      Australian recall to 98.9%, and does not move Australian false
+      positives at all. It closes *this* bypass — the one `_BARE_TLDS`
+      created — not bypasses in general: the compiled suffix list is also a
+      list an attacker can read, and arm F's own first version proved the
+      point by reintroducing a worse one in its fix. It is not yet deployed: the phone still runs arm D,
+      because shipping F means porting `URL_RE_ANY_TLD` to Swift and
+      re-asserting parity before anything reaches the device. **Arm D still ships**: arm C is not an alternative at
       48.3% Australian false positives, and the artifact the phone is running
       today is at 82.8%. One caveat the report states and this entry should
       not bury: arm D is 3.1 points under that artifact on the `.co`

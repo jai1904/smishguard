@@ -45,17 +45,36 @@ def _url_block(texts):
     return np.asarray(matrix(list(texts)), dtype=float)
 
 
-def build_with_url_features() -> Pipeline:
+def _url_block_any_tld(texts):
+    """The same 12 features, computed with urlfeat's own wider url pattern.
+
+    Module-level rather than a closure so the pipeline stays picklable.
+    """
+    from .urlfeat import matrix
+    return np.asarray(matrix(list(texts), any_tld=True), dtype=float)
+
+
+def build_with_url_features(*, any_tld: bool = False) -> Pipeline:
     """The same text model plus structural URL features.
 
-    NOT the shipped configuration. The Swift port implements TF-IDF only, and
-    `smishguard.urlfeat` depends on a public suffix list that would have to be
-    ported before this could ship. Experimental, measured in reports/retrain.md.
+    `any_tld=False` is arm D, the configuration deployed on the phone since
+    2026-12-14, whose Swift port is asserted at parity over 42,462 rows.
+
+    `any_tld=True` is arm F. It computes the identical 12 features over
+    `urlfeat.URL_RE_ANY_TLD`, which parses a scheme-less host whatever its
+    TLD. The reason it exists: arm D's features can be switched off for the
+    price of a domain registration, because `data.URL_RE` only matches a
+    bare host on a TLD in `_BARE_TLDS`, and 1,720 of 2,459 NC State training
+    campaigns with a parsed host lose it to a `.com` -> `.co` swap. Arm F is
+    not a free win - it newly parses a host in 10.22% of all real messages,
+    including `bit.ly` links in benign text, so `n_urls` sees a different
+    world and every learned weight shifts. Measured in reports/retrain.md.
     """
     return Pipeline([
         ("feats", FeatureUnion([
             ("tfidf", TfidfVectorizer(**VECTORIZER_PARAMS)),
-            ("url", FunctionTransformer(_url_block, validate=False)),
+            ("url", FunctionTransformer(
+                _url_block_any_tld if any_tld else _url_block, validate=False)),
         ])),
         ("clf", LogisticRegression(
             max_iter=2000, class_weight="balanced", C=4.0, random_state=SEED

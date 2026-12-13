@@ -253,6 +253,16 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | E (+ override) | `homoglyph_script + link (NOT mountable)` | 814 | 97.3% | 48.9% | 396 | 2 | 2.46e-115 |
 | E (+ override) | `pad_whitespace` | 814 | 97.3% | 97.3% | 0 | 0 | 1 |
 | E (+ override) | `route_suffix` | 814 | 97.3% | 97.9% | 0 | 5 | 0.0625 |
+| F (D, urlfeat parses any TLD) | `homoglyph_ascii, 1 word (observed)` | 814 | 97.8% | 98.3% | 1 | 5 | 0.219 |
+| F (D, urlfeat parses any TLD) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.8% | 97.4% | 5 | 2 | 0.453 |
+| F (D, urlfeat parses any TLD) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.8% | 95.1% | 25 | 3 | 2.74e-05 |
+| F (D, urlfeat parses any TLD) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.8% | 96.2% | 13 | 0 | 0.000244 |
+| F (D, urlfeat parses any TLD) | `tld_swap .com -> .co (free, blinds the url block)` | 814 | 97.8% | 96.2% | 13 | 0 | 0.000244 |
+| F (D, urlfeat parses any TLD) | `homoglyph prose + tld_swap .ru (mountable)` | 814 | 97.8% | 89.8% | 67 | 2 | 8.19e-18 |
+| F (D, urlfeat parses any TLD) | `homoglyph prose + tld_swap .co (mountable, blinds url block)` | 814 | 97.8% | 90.0% | 65 | 2 | 3.09e-17 |
+| F (D, urlfeat parses any TLD) | `homoglyph_script + link (NOT mountable)` | 814 | 97.8% | 49.3% | 398 | 3 | 4.16e-114 |
+| F (D, urlfeat parses any TLD) | `pad_whitespace` | 814 | 97.8% | 97.8% | 0 | 0 | 1 |
+| F (D, urlfeat parses any TLD) | `route_suffix` | 814 | 97.8% | 98.0% | 0 | 2 | 0.5 |
 
 Read `all prose`, `tld_swap .com -> .ru` and their composite together,
 because separately each one misleads.
@@ -355,11 +365,12 @@ attacker's cost is identical - it is a registrar choice either way - but
 `.co` is not in `data._BARE_TLDS`, so a scheme-less host carrying it is
 matched by nothing and all 12 structural features read zero:
 
-| model | recall, `.ru` | recall, `.co` |
-|---|---:|---:|
-| SHIPPED artifact (text only) | 25.3% | 81.7% |
-| C (text only, modern training) | 83.7% | 85.5% |
-| D (C + structural URL features) | 90.3% | **78.6%** |
+| model | recall, `.ru` | recall, `.co` | spread |
+|---|---:|---:|---:|
+| SHIPPED artifact (text only) | 25.3% | 81.7% | 56.4 |
+| C (text only, modern training) | 83.7% | 85.5% | 1.8 |
+| D (C + structural URL features) | 90.3% | **78.6%** | **11.7** |
+| F (D, urlfeat parses any TLD) | 89.8% | 90.0% | 0.2 |
 
 **Under the `.co` variant the URL features are worth -6.9 points, not
 +6.6: arm D lands 6.9 points BELOW the arm that never had them**
@@ -462,6 +473,58 @@ malicious training campaigns and 0 of 5,224 benign ones, and it reaches at
 most **3.9%** of what the attack blinds (67 of 1,720 campaigns), which an
 attacker undoes by not using a hyphen. Conditioning on a path instead fires
 on 366 benign campaigns, again because of `bit.ly`.
+
+### Arm F: parse the host instead of flagging that you could not
+
+Arm F is arm D with one change - `urlfeat` uses its own url pattern
+(`URL_RE_ANY_TLD`) instead of `data.URL_RE`, so a scheme-less host is
+parsed whatever its TLD, and the public suffix list rather than a TLD list
+decides whether a dotted token is a registrable domain. `data.URL_RE` is
+untouched, because it also decides `has_url`, `mask()` and the dedup and
+campaign keys counted with here.
+
+The last row is the result: **the spread is what arm F removes.** Arm D
+swings 11.7 points on the attacker's choice of TLD; arm F swings
+0.2. Uncomposed the effect is cleaner still - D holds 91.0% under
+`.co` against 96.1% under `.ru`, where F holds 96.2% under `.co` and
+96.2% under `.ru` - the same number. The
+bypass was never that `.co` is special; it was that one TLD list decided
+whether the features ran at all, and an attacker reads that list too.
+
+Against arm C, which is the comparison that embarrassed arm D: the url
+features are worth +4.5 points under `.co` as arm F, against
+-6.9 as arm D.
+
+The comparison that settles it is each arm's WORST case across the two
+composites, because the attacker picks which one to mount:
+
+| model | worst of the two composites |
+|---|---:|
+| SHIPPED artifact (text only) | 25.3% |
+| C (text only, modern training) | 83.7% |
+| D (+ structural URL features) | 78.6% |
+| F (D, urlfeat parses any TLD) | 89.8% |
+
+Arm F has the best worst case, and it is the only arm whose two numbers
+are effectively one number.
+
+Paired, D against F under that composite - which is the comparison that
+justifies a preference, not each arm against its own clean baseline as in
+the table above: 105 campaigns discordant, 6 caught only by D and 99
+only by F, exact p = 8.44e-23.
+
+What it costs, stated plainly because it is not free. Arm F newly parses a
+host in 10.18% of all real messages (1,907 of 18,725), `bit.ly` links in
+benign text included, so every url weight is refitted against a different
+world. On `reports/retrain.md`'s table that shows up as F1 0.942 against
+arm D's 0.943, held-out benign false positives identical at 2.0%, and NC
+State holdout recall 97.5% against 97.6%.
+Australian false positives do not move at all: **34.5% for both**, which
+was the number most at risk and the reason this was measured before being
+believed. Under the composite that uses `.ru`, arm F is 0.5 points behind
+arm D - the one place it is worse, and the trade is a fixed 0.5 against a
+hole 11.7 points deep that the attacker opens for the price of a
+domain.
 
 What the attack actually reaches is the number that matters: **69.9% of NC
 State training campaigns that have a parsed host at all** (1,720 of 2,459)

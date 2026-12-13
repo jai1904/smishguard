@@ -154,8 +154,15 @@ def main() -> int:
             ("B. + real benign SMS", pd.concat([c_tr, p_tr], ignore_index=True), "text"),
             ("C. + benign + modern malicious", train_c, "text"),
             ("D. C + structural URL features", train_c, "url"),
-            ("E. D + verified-brand override", train_c, "override")]
-    mk = {"text": build, "url": build_with_url_features, "override": StructuralOverride}
+            ("E. D + verified-brand override", train_c, "override"),
+            ("F. D, but urlfeat parses any TLD", train_c, "url_any_tld")]
+    # Arm F's design came entirely from the training split - the .co ceiling,
+    # the hyphen variant, the 69.9% blinded share were all measured on
+    # c_tr + p_tr + n_tr[~au] with an assert that no Australian row was
+    # present. This is its first and only look at the held-out sets.
+    mk = {"text": build, "url": build_with_url_features,
+          "override": StructuralOverride,
+          "url_any_tld": lambda: build_with_url_features(any_tld=True)}
     scored = {}
     # Named for what it is, not for where it used to run. This artifact was
     # on the phone until 2026-12-14; arm D (artifacts/model_url.json) is now,
@@ -287,6 +294,44 @@ def main() -> int:
     w("The URL features and the override were built to cut false positives, and")
     w("`reports/retrain.md` shows they do. This set says they cost nothing in recall;")
     w("it does not say they add any.\n")
+    ff = scored[arms[5][0]]["p"] >= THR
+    nb2, nc2, pv2 = mcnemar(dd, ff)
+    nb3, nc3, pv3 = mcnemar(cc, ff)
+    w(f"**Arm F is the first arm whose point estimate rises here - and that is all")
+    w(f"it is.** It catches {int(ff.sum())}/{n} against arm")
+    w(f"D's {int(dd.sum())}, and paired rather than by overlapping bounds: F and D disagree on")
+    w(f"{nb2 + nc2} campaign{'s' if nb2 + nc2 != 1 else ''} (D caught {nb2}, F caught {nc2}), exact p = {pv2:.3f};")
+    w(f"against arm C, {nb3 + nc3} discordant (C caught {nb3}, F caught {nc3}), p = {pv3:.3f}.")
+    if max(pv2, pv3) >= 0.05:
+        w(f"Read those p-values before the percentages: on a {n}-campaign set a")
+        w(f"{int(ff.sum()) - int(dd.sum())}-campaign gain is not separable from chance, so the honest")
+        w("claim is that arm F does not cost recall here and may add some. The")
+        w("reason to prefer it is the paired D-against-F comparison in")
+        w("`reports/adversarial.md` section 3d, under the attack arm F exists to")
+        w("answer - not this table. That report's own figures are deliberately")
+        w("not restated here; two of them were quoted once and went stale the")
+        w("next time the harness ran."),
+    else:
+        w("Both reach significance, which no earlier arm managed on this set.")
+    w("")
+    w("Arm F changes what `urlfeat` parses, not what it computes: the same 12")
+    w("features over a url pattern that accepts a scheme-less host on any TLD the")
+    w("public suffix list recognises. It was designed entirely on the training")
+    w("split, with an assert that no Australian row was in the population used")
+    w("to choose it.")
+    w("")
+    w("This table has now been generated twice for arm F, so \"one look\" would be")
+    w("false. The first run carried three defects, all found by asserting")
+    w("properties over the corpora rather than by looking at anything Australian:")
+    w("the suffix gate also applied to `http://` hosts, and an IPv4 literal has")
+    w("no public suffix, so every raw-IP link vanished and `host_is_ip` was")
+    w("fitted on zeros; an email local part parsed as a bare domain and doubled")
+    w("`n_urls`; and `SCHEME` allows dots, so \"below.https://host\" read as a")
+    w("scheme and returned the host a second time. Nothing about which of these")
+    w("184 campaigns moved was examined, then or now - that is the part that")
+    w("would have made the second look a selection.")
+    w(f"Australian false positives are unchanged at {scored[arms[5][0]]['fp58']:.1%}, identical to arm D,")
+    w("which is the number that would have killed it.\n")
     w("## 3. The negatives stay separate, deliberately\n")
     w("| arm | flags of the 58 legitimate AU messages |")
     w("|---|---:|")

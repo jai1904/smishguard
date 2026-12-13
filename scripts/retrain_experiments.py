@@ -161,7 +161,10 @@ def load_ncsu() -> pd.DataFrame:
 
 def fit_eval(train, name, tests, mode="text"):
     mk = {"text": build, "url": build_with_url_features,
-          "override": StructuralOverride}[mode]
+          "override": StructuralOverride,
+          # Arm F: the same 12 features over urlfeat's own wider url pattern,
+          # so a scheme-less host parses whatever its TLD.
+          "url_any_tld": lambda: build_with_url_features(any_tld=True)}[mode]
     pipe = mk().fit(train["text"], (train["label"] == POS).astype(int))
     y = (tests["corpus"]["label"] == POS).astype(int)
     prob = pipe.predict_proba(tests["corpus"]["text"])[:, 1]
@@ -212,6 +215,7 @@ def main() -> int:
         ("C. + benign + modern malicious", all3, "text"),
         ("D. C + structural URL features", all3, "url"),
         ("E. D + verified-brand override", all3, "override"),
+        ("F. D, but urlfeat parses any TLD", all3, "url_any_tld"),
     ]
     res = [fit_eval(tr, nm, tests, md) for nm, tr, md in arms]
 
@@ -269,8 +273,8 @@ def main() -> int:
       f"**{_c['fp_au']:.1%}** of the")
     w("hand-verified Australian messages. The two sets differ in two ways that")
     w("both matter.\n")
-    w("| | arm A | arm B | arm C | arm D | arm E |")
-    w("|---|---:|---:|---:|---:|---:|")
+    w("| | arm A | arm B | arm C | arm D | arm E | arm F |")
+    w("|---|---:|---:|---:|---:|---:|---:|")
     for k in sorted(set(kind)):
         m_ = kind == k
         cells = " | ".join(f"{float((r['au_p'][m_.values] >= THR).mean()):.0%}" for r in res)

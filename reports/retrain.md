@@ -24,6 +24,7 @@ families and attacker campaign-mutations cannot straddle it.
 | C. + benign + modern malicious | 13,980 | 0.953 | 1.8% | 48.3% | 97.0% | 96.7% | 9/10 |
 | D. C + structural URL features | 13,980 | 0.943 | 2.0% | 34.5% | 97.6% | 96.2% | 9/10 |
 | E. D + verified-brand override | 13,980 | 0.943 | 2.0% | 22.4% | 97.6% | 96.2% | 9/10 |
+| F. D, but urlfeat parses any TLD | 13,980 | 0.942 | 2.0% | 34.5% | 97.5% | 98.9% | 10/10 |
 
 `FP` columns are the share wrongly flagged, lower is better. `recall
 modern` is the share of held-out real phishing campaigns caught, higher
@@ -38,16 +39,16 @@ in. That cost about 6% of the NC State training campaigns.
 
 | probe | truth | A | B | C | D | E |
 |---|---|---:|---:|---:|---:|---:|
-| toll scam | scam | 0.577 | **0.172** | 0.569 | 0.996 | 0.996 |
-| parcel scam | scam | 0.720 | **0.293** | 0.962 | 1.000 | 1.000 |
-| ATO scam | scam | 0.636 | **0.224** | **0.396** | **0.215** | **0.215** |
-| bank scam | scam | 0.688 | **0.360** | 0.958 | 1.000 | 1.000 |
-| MFA fatigue | scam | 0.589 | **0.167** | 0.799 | 0.656 | 0.656 |
-| myGov scam | scam | **0.458** | **0.113** | 0.781 | 0.991 | 0.991 |
-| benign OTP | ham | 0.369 | 0.022 | 0.034 | 0.025 | 0.025 |
-| benign parcel | ham | 0.433 | 0.034 | 0.259 | 0.075 | 0.000 |
-| benign booking | ham | 0.405 | 0.092 | 0.324 | 0.410 | 0.410 |
-| benign personal | ham | 0.104 | 0.038 | 0.084 | 0.059 | 0.059 |
+| toll scam | scam | 0.577 | **0.172** | 0.569 | 0.996 | 0.996 | 0.997 |
+| parcel scam | scam | 0.720 | **0.293** | 0.962 | 1.000 | 1.000 | 1.000 |
+| ATO scam | scam | 0.636 | **0.224** | **0.396** | **0.215** | **0.215** | 0.992 |
+| bank scam | scam | 0.688 | **0.360** | 0.958 | 1.000 | 1.000 | 1.000 |
+| MFA fatigue | scam | 0.589 | **0.167** | 0.799 | 0.656 | 0.656 | 0.659 |
+| myGov scam | scam | **0.458** | **0.113** | 0.781 | 0.991 | 0.991 | 0.993 |
+| benign OTP | ham | 0.369 | 0.022 | 0.034 | 0.025 | 0.025 | 0.024 |
+| benign parcel | ham | 0.433 | 0.034 | 0.259 | 0.075 | 0.000 | 0.069 |
+| benign booking | ham | 0.405 | 0.092 | 0.324 | 0.410 | 0.410 | 0.373 |
+| benign personal | ham | 0.104 | 0.038 | 0.084 | 0.059 | 0.059 | 0.049 |
 
 Bold marks a wrong answer.
 
@@ -57,10 +58,10 @@ Arm C flags 1.8% of held-out real benign SMS but **48.3%** of the
 hand-verified Australian messages. The two sets differ in two ways that
 both matter.
 
-| | arm A | arm B | arm C | arm D | arm E |
-|---|---:|---:|---:|---:|---:|
-| one-time code / verification (32) | 72% | 0% | 16% | 16% | 12% |
-| other legitimate (26) | 92% | 15% | 88% | 58% | 35% |
+| | arm A | arm B | arm C | arm D | arm E | arm F |
+|---|---:|---:|---:|---:|---:|---:|
+| one-time code / verification (32) | 72% | 0% | 16% | 16% | 12% | 16% |
+| other legitimate (26) | 92% | 15% | 88% | 58% | 35% | 58% |
 
 The split is not where it was expected. Arm C largely **fixed**
 verification messages (72% -> 16%): one-time codes have a

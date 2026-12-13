@@ -84,3 +84,89 @@ def test_decoy_link_does_not_clear():
     f = features(decoy)
     assert f["brand_verified"] == 1.0, "the genuine link should still register"
     assert f[STRICT] == 0.0, "a decoy link must not clear the message"
+
+
+# --- arm F: urlfeat's own url pattern (any_tld=True) ---------------------
+#
+# Every one of these pins a defect the first version of arm F actually had.
+# None was caught by a test: they were found by asserting invariants over all
+# 18,725 real messages, after the arm had already been measured and committed.
+
+
+def test_any_tld_parses_a_bare_host_on_an_unlisted_tld():
+    """The whole point: `.co` is not in `_BARE_TLDS`, so arm D sees nothing."""
+    lure = "ATO: pay now at ato-gov.pay-now.co"
+    assert hosts(lure) == []
+    assert hosts(lure, any_tld=True) == ["ato-gov.pay-now.co"]
+
+
+def test_any_tld_keeps_ip_literal_hosts():
+    """An IPv4 host has NO public suffix.
+
+    The suffix gate that rejects `4.87` and `e.g` therefore rejected
+    `203.0.113.5` too when it was applied to scheme hosts as well as bare
+    ones. That fitted `host_is_ip` on nothing but zeros and handed an
+    attacker a total bypass of the arm built to close one - so the gate
+    applies to bare matches only.
+    """
+    ip = "verify at http://203.0.113.5/login"
+    assert hosts(ip, any_tld=True) == hosts(ip) == ["203.0.113.5"]
+    assert features(ip, any_tld=True)["host_is_ip"] == 1.0
+
+
+def test_any_tld_does_not_count_an_email_as_a_url():
+    """`john.smith` is a dotted token, and the authority reads through `@`.
+
+    Both halves then resolved to the mail domain, so `n_urls` read 2 where
+    arm D reads 1. Arm D never saw it because `smith` is not a TLD.
+    """
+    for text in ["mail john.smith@gmail.com", "write to a.b@foo.com"]:
+        assert (hosts(text, any_tld=True) == hosts(text)), text
+        assert features(text, any_tld=True)["n_urls"] == 1.0, text
+
+
+def test_any_tld_handles_a_sentence_running_into_a_link():
+    """`SCHEME` is `[a-z][a-z0-9+.-]*://` and dots are in that class.
+
+    So "below.https://host" parsed as scheme "below.https", returned the
+    host, and the next match returned it again. A bare start has no scheme by
+    construction, so SCHEME is not consulted for one.
+    """
+    text = ("verification can be done via the link "
+            "below.https://trust-w.ingress-x.ewp.live/center/a.html now")
+    assert hosts(text, any_tld=True) == ["trust-w.ingress-x.ewp.live"]
+    assert features(text, any_tld=True)["n_urls"] == 1.0
+
+
+def test_any_tld_still_resolves_userinfo_the_way_a_browser_does():
+    """The override bypass must stay closed in the wider pattern too."""
+    attack = "x https://commbank.com.au@evil.ru/login"
+    assert hosts(attack, any_tld=True) == ["evil.ru"]
+    assert features(attack, any_tld=True)[STRICT] == 0.0
+
+
+@pytest.mark.parametrize("text", [
+    "unpaid toll of $4.87 due now",
+    "e.g. nothing to see here",
+    "call 1800 123 456 or 0.50 per min",
+])
+def test_any_tld_rejects_dotted_tokens_that_are_not_domains(text):
+    """The wide pattern matches these; the suffix list is what refuses them."""
+    assert hosts(text, any_tld=True) == []
+
+
+def test_any_tld_finds_every_host_arm_d_finds():
+    """The invariant that matters for a strictly-wider pattern.
+
+    Asserted over all 18,725 real messages when the arm was built; these are
+    the shapes that invariant covers, kept runnable without the corpora.
+    """
+    for text in [
+        "AusPost: track at https://auspost.com.au/track",
+        "anz.com.au.secure93.ga/login now",
+        "win at http://www.urawinner.com now",
+        "https://commbank.com.au:8443/login",
+        "https://a.com,https://b.net",
+        "verify at http://203.0.113.5/login",
+    ]:
+        assert set(hosts(text)).issubset(set(hosts(text, any_tld=True))), text

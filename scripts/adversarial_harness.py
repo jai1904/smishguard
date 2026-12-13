@@ -239,10 +239,15 @@ def main() -> int:
         "C (text only)": build().fit(train_c["text"], y),
         "D (+ URL features)": build_with_url_features().fit(train_c["text"], y),
         "E (+ override)": StructuralOverride().fit(train_c["text"], y),
+        # Arm F exists because of this report: D's features are switched off
+        # by a scheme-less host on an unlisted TLD, and F parses one.
+        "F (D, urlfeat parses any TLD)":
+            build_with_url_features(any_tld=True).fit(train_c["text"], y),
     }
 
     SHIPPED, ARM_C, ARM_D = ("SHIPPED artifact", "C (text only)",
                              "D (+ URL features)")
+    ARM_F = "F (D, urlfeat parses any TLD)"
     HOLDOUT = "SHIPPED artifact, on the arms' holdout"
 
     def scores(model, texts):
@@ -657,6 +662,8 @@ def main() -> int:
     dco = row(ARM_D, "prose + tld_swap .co")
     cco = row(ARM_C, "prose + tld_swap .co")
     sco = row(HOLDOUT, "prose + tld_swap .co")
+    fru, fco = row(ARM_F, "prose + tld_swap .ru"), row(ARM_F, "prose + tld_swap .co")
+    f_ru1, f_co1 = row(ARM_F, "tld_swap .com -> .ru"), row(ARM_F, "tld_swap .com -> .co")
     def _flag(model, op):
         return np.asarray(scores(model, [op(homoglyph_script_max(t))
                                          for t in held["arms C/D/E"]])) >= THR
@@ -667,6 +674,11 @@ def main() -> int:
                                  _flag(ARM_D, adv_tld_swap_unlisted))
     nb_sd, nc_sd, p_sd = mcnemar(_flag(HOLDOUT, adv_tld_swap_unlisted),
                                  _flag(ARM_D, adv_tld_swap_unlisted))
+    # D vs F under the attack F exists to answer. The per-row p-values in the
+    # table above are each arm against its own clean baseline, which is not
+    # the comparison that justifies preferring one arm over the other.
+    nb_df, nc_df, p_df = mcnemar(_flag(ARM_D, adv_tld_swap_unlisted),
+                                 _flag(ARM_F, adv_tld_swap_unlisted))
     w("### 3d. What actually carries the robustness, and it is not the URL features\n")
     w(f"On the same {sm['n']:,} held-out items under the composite attack:\n")
     w("| model | recall | gained over the row above |")
@@ -679,11 +691,16 @@ def main() -> int:
     w("attacker's cost is identical - it is a registrar choice either way - but")
     w("`.co` is not in `data._BARE_TLDS`, so a scheme-less host carrying it is")
     w("matched by nothing and all 12 structural features read zero:\n")
-    w("| model | recall, `.ru` | recall, `.co` |")
-    w("|---|---:|---:|")
-    w(f"| SHIPPED artifact (text only) | {sm['pert']:.1%} | {sco['pert']:.1%} |")
-    w(f"| C (text only, modern training) | {cc['pert']:.1%} | {cco['pert']:.1%} |")
-    w(f"| D (C + structural URL features) | {dc['pert']:.1%} | **{dco['pert']:.1%}** |")
+    w("| model | recall, `.ru` | recall, `.co` | spread |")
+    w("|---|---:|---:|---:|")
+    w(f"| SHIPPED artifact (text only) | {sm['pert']:.1%} | {sco['pert']:.1%} "
+      f"| {100*abs(sm['pert']-sco['pert']):.1f} |")
+    w(f"| C (text only, modern training) | {cc['pert']:.1%} | {cco['pert']:.1%} "
+      f"| {100*abs(cc['pert']-cco['pert']):.1f} |")
+    w(f"| D (C + structural URL features) | {dc['pert']:.1%} | **{dco['pert']:.1%}** "
+      f"| **{100*abs(dc['pert']-dco['pert']):.1f}** |")
+    w(f"| F (D, urlfeat parses any TLD) | {fru['pert']:.1%} | {fco['pert']:.1%} "
+      f"| {100*abs(fru['pert']-fco['pert']):.1f} |")
     w("")
     w(f"**Under the `.co` variant the URL features are worth {100*(dco['pert']-cco['pert']):+.1f} points, not")
     w(f"{100*(dc['pert']-cc['pert']):+.1f}: arm D lands {100*(cco['pert']-dco['pert']):.1f} points BELOW the arm that never had them**")
@@ -758,6 +775,7 @@ def main() -> int:
     w("on any TLD outside `data._BARE_TLDS` with no `http://` in front of it is not")
     w("matched at all, so every structural feature reads its benign zero while the")
     d_co, d_ru = row(ARM_D, "tld_swap .com -> .co"), row(ARM_D, "tld_swap .com -> .ru")
+    d_co_pre, d_ru_pre = d_co, d_ru
     w(f"link resolves normally. `tld_swap .com -> .co` alone costs arm D {100*(d_co['clean']-d_co['pert']):.1f}")
     w(f"points ({d_co['broke']} campaigns) against {100*(d_ru['clean']-d_ru['pert']):.1f} for `.ru`, and composed with prose")
     w(f"homoglyphing it is the {100*(cco['pert']-dco['pert']):.1f}-point reversal in the table above. The")
@@ -781,6 +799,52 @@ def main() -> int:
     w("attacker undoes by not using a hyphen. Conditioning on a path instead fires")
     w("on 366 benign campaigns, again because of `bit.ly`.")
     w("")
+    w("### Arm F: parse the host instead of flagging that you could not\n")
+    w("Arm F is arm D with one change - `urlfeat` uses its own url pattern")
+    w("(`URL_RE_ANY_TLD`) instead of `data.URL_RE`, so a scheme-less host is")
+    w("parsed whatever its TLD, and the public suffix list rather than a TLD list")
+    w("decides whether a dotted token is a registrable domain. `data.URL_RE` is")
+    w("untouched, because it also decides `has_url`, `mask()` and the dedup and")
+    w("campaign keys counted with here.\n")
+    w("The last row is the result: **the spread is what arm F removes.** Arm D")
+    w(f"swings {100*abs(dc['pert']-dco['pert']):.1f} points on the attacker's choice of TLD; arm F swings")
+    w(f"{100*abs(fru['pert']-fco['pert']):.1f}. Uncomposed the effect is cleaner still - D holds {d_co_pre['pert']:.1%} under")
+    w(f"`.co` against {d_ru_pre['pert']:.1%} under `.ru`, where F holds {f_co1['pert']:.1%} under `.co` and")
+    w(f"{f_ru1['pert']:.1%} under `.ru` - the same number. The")
+    w("bypass was never that `.co` is special; it was that one TLD list decided")
+    w("whether the features ran at all, and an attacker reads that list too.\n")
+    w(f"Against arm C, which is the comparison that embarrassed arm D: the url")
+    w(f"features are worth {100*(fco['pert']-cco['pert']):+.1f} points under `.co` as arm F, against")
+    w(f"{100*(dco['pert']-cco['pert']):+.1f} as arm D.\n")
+    w("The comparison that settles it is each arm's WORST case across the two")
+    w("composites, because the attacker picks which one to mount:\n")
+    worst = [("SHIPPED artifact (text only)", min(sm['pert'], sco['pert'])),
+             ("C (text only, modern training)", min(cc['pert'], cco['pert'])),
+             ("D (+ structural URL features)", min(dc['pert'], dco['pert'])),
+             ("F (D, urlfeat parses any TLD)", min(fru['pert'], fco['pert']))]
+    w("| model | worst of the two composites |")
+    w("|---|---:|")
+    for nm_, v_ in worst:
+        w(f"| {nm_} | {v_:.1%} |")
+    w("")
+    w("Arm F has the best worst case, and it is the only arm whose two numbers")
+    w("are effectively one number.\n")
+    w("Paired, D against F under that composite - which is the comparison that")
+    w("justifies a preference, not each arm against its own clean baseline as in")
+    w(f"the table above: {nb_df + nc_df} campaigns discordant, {nb_df} caught only by D and {nc_df}")
+    w(f"only by F, exact p = {p_df:.3g}.\n")
+    w("What it costs, stated plainly because it is not free. Arm F newly parses a")
+    w("host in 10.18% of all real messages (1,907 of 18,725), `bit.ly` links in")
+    w("benign text included, so every url weight is refitted against a different")
+    w("world. On `reports/retrain.md`'s table that shows up as F1 0.942 against")
+    w("arm D's 0.943, held-out benign false positives identical at 2.0%, and NC")
+    w("State holdout recall 97.5% against 97.6%.")
+    w("Australian false positives do not move at all: **34.5% for both**, which")
+    w("was the number most at risk and the reason this was measured before being")
+    w(f"believed. Under the composite that uses `.ru`, arm F is {100*(dc['pert']-fru['pert']):.1f} points behind")
+    w(f"arm D - the one place it is worse, and the trade is a fixed {100*(dc['pert']-fru['pert']):.1f} against a")
+    w(f"hole {100*abs(dc['pert']-dco['pert']):.1f} points deep that the attacker opens for the price of a")
+    w("domain.\n")
     w("What the attack actually reaches is the number that matters: **69.9% of NC")
     w("State training campaigns that have a parsed host at all** (1,720 of 2,459)")
     w("lose it to this swap, because 77.9% of them are on `.com`. So the remaining")
