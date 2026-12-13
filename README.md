@@ -458,10 +458,15 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       training split* rather than on all data, so `retrain.md`'s 34.5% and
       `au_eval.md`'s 96.2% apply to this artifact directly — refitting on
       everything is what once let arm A be scored and called "the shipped
-      model". **Arm D is the configuration deployed**: both bundle copies now
-      carry it, so the device goes from 82.8% to a measured 34.5% Australian
-      false positives — *once rebuilt in Xcode, which has not been done yet,
-      and the on-device probe has not been re-run*. Arm E was declined
+      model". **Arm D is the configuration deployed, and it is on the phone**:
+      rebuilt 2026-12-14, with the app reporting 34,148 features and `12
+      (arm D)` link features, so the device moves from 82.8% to a measured
+      34.5% Australian false positives. First-call cost on hardware, which
+      had never been measured: **44 ms** to load the 2.07 MB model and
+      **7 ms** for the first score carrying a link — the one that builds
+      7,315 public-suffix rules and compiles 66 brand regexes. Upper bounds,
+      since an Xcode Run build is Debug by default, and from the app target;
+      the extension's own log lines have not been read yet. Arm E was declined
       despite 22.4%, because it scores §4's vishing probe at 0.0000 where D
       scores it 0.8341: its override trades Australian precision for a live
       bypass rather than a hypothetical one. Two defects surfaced,
@@ -605,7 +610,10 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       probe 0.449 on the iPhone, both exactly matching the host scorer
 - [ ] Real-SMS test — viable via a friend, but only from a sender not in
       Contacts *and* arriving as SMS, never iMessage (see `ios/README.md`)
-- [ ] iPhone latency and extension memory headroom
+- [ ] Extension-process latency and memory headroom — the app target is
+      measured (44 ms load, 7 ms first linked score, 2026-12-14), but the
+      extension gets its own short-lived process with a tighter limit, and
+      reading its log needs a real SMS from an unknown sender
 
 ## Be ready to explain
 

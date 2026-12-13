@@ -36,7 +36,14 @@ final class MessageFilterExtension: ILMessageFilterExtension {
     /// call parses 7,315 public-suffix rules and compiles 66 brand regexes.
     /// That cost is paid once per process, and the extension gets a fresh
     /// process often, so it belongs in the latency budget rather than being
-    /// assumed negligible - unmeasured on device as of 2026-12-13.
+    /// assumed negligible. Measured on device 2026-12-14, in the APP target
+    /// on a physical iPhone: 44 ms to load the model, 7 ms for the first
+    /// score with a link, which is both lazy tables and the dot product. An
+    /// Xcode Run build is Debug unless the scheme says otherwise, so treat
+    /// those as upper bounds. This extension logs its own equivalents and
+    /// they have NOT been read yet - a different process, with a tighter
+    /// memory limit, so the app's 51 ms is an indication and not this
+    /// target's number.
     ///
     /// The verified-brand override (arm E) is NOT enabled: `predict` defaults
     /// to `.off` and nothing here asks for it. See `LinearModel
