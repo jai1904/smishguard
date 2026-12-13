@@ -5,6 +5,8 @@
 //  Created by Jai Padmakar Telang on 10/12/2026.
 //
 
+import Dispatch
+import Foundation
 import IdentityLookup
 import SmishGuardCore
 import os
@@ -44,9 +46,49 @@ final class MessageFilterExtension: ILMessageFilterExtension {
             log.error("model.json missing from extension bundle")
             return nil
         }
-        do { return try LinearModel(contentsOf: url) }
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        do {
+            let model = try LinearModel(contentsOf: url)
+            log.info("""
+            model loaded in \(msSince(t0), format: .fixed(precision: 1), privacy: .public) ms \
+            features=\(model.featureCount, privacy: .public) \
+            url_block=\(model.usesURLFeatures, privacy: .public)
+            """)
+            return model
+        }
         catch { log.error("model load failed: \(String(describing: error))"); return nil }
     }()
+
+    /// Timing, because the first-call cost was asserted and never measured.
+    /// An extension process is short-lived enough that "once per process" is
+    /// not the same as "once".
+    ///
+    /// `call=1` is NOT reliably the cold number. The 2.07 MB JSON load is
+    /// paid on the first query, but the 7,315 public-suffix rules and 66
+    /// brand regexes are built lazily on the first host that gets parsed, and
+    /// `UrlFeatureExtractor.features` returns before touching either when the
+    /// message has no link. A first message without a URL therefore reports a
+    /// cheap `call=1` and leaves the real cost for whichever later message
+    /// carries one. The app's "Cold score (with link)" row scores a fixed
+    /// synthetic link at launch and is the number to trust.
+    ///
+    /// Durations and counts only. The message body, and any host taken out of
+    /// it, are never logged: the unified log is a persistent store, and the
+    /// privacy claim this project makes is that scored text is never written
+    /// to one. `action` is annotated `.public` because os_log redacts
+    /// interpolated strings by default and it would otherwise print
+    /// `<private>`; it is one of two fixed literals.
+    ///
+    /// Reading it from a physical iPhone: Console.app, pick the phone in the
+    /// sidebar, Action -> Include Info Messages (these are `.info`, hidden
+    /// otherwise), then filter the subsystem to com.smishguard.filter. `log
+    /// stream` on the Mac shows the Mac's log, not the phone's.
+    private static func msSince(_ start: UInt64) -> Double {
+        Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+    }
+
+    private static let callLock = NSLock()
+    nonisolated(unsafe) private static var callCount = 0
 
 /// The decision threshold lives in SmishGuardCore so the shipped number is
     /// the measured one. See reports/threshold.md: raising it above 0.5 buys no
@@ -89,6 +131,10 @@ extension MessageFilterExtension: ILMessageFilterQueryHandling {
         context: ILMessageFilterExtensionContext,
         completion: @escaping (ILMessageFilterQueryResponse) -> Void
     ) {
+        // Before the guard: `Self.model` is lazy, so the JSON load is paid
+        // inside whichever query arrives first and belongs in that query's
+        // wall time.
+        let t0 = DispatchTime.now().uptimeNanoseconds
         let response = ILMessageFilterQueryResponse()
 
         guard let body = queryRequest.messageBody, let model = Self.model else {
@@ -99,14 +145,24 @@ extension MessageFilterExtension: ILMessageFilterQueryHandling {
             return
         }
 
+        let t = DispatchTime.now().uptimeNanoseconds
         let prediction = model.predict(body, threshold: Self.junkThreshold)
+        let scoreMS = Self.msSince(t)
         response.action = prediction.isMalicious ? .junk : .none
+
+        Self.callLock.lock()
+        Self.callCount += 1
+        let call = Self.callCount
+        Self.callLock.unlock()
 
         // Log the score but never the message body.
         Self.log.info("""
         scored p=\(prediction.probability, format: .fixed(precision: 3)) \
-        action=\(response.action == .junk ? "junk" : "none") \
-        country=\(queryRequest.receiverISOCountryCode ?? "??", privacy: .public)
+        action=\(response.action == .junk ? "junk" : "none", privacy: .public) \
+        country=\(queryRequest.receiverISOCountryCode ?? "??", privacy: .public) \
+        call=\(call, privacy: .public) \
+        score_ms=\(scoreMS, format: .fixed(precision: 1), privacy: .public) \
+        handle_ms=\(Self.msSince(t0), format: .fixed(precision: 1), privacy: .public)
         """)
 
         completion(response)

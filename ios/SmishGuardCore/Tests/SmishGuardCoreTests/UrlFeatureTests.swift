@@ -145,6 +145,31 @@ struct UrlFeatureTests {
                 == ["www.urawinner.com"])
     }
 
+    /// Measured 2026-12-13, kept as a test so it stays a known limitation
+    /// rather than a surprise: 2.16% of the NC State smishing corpus (72 of
+    /// 3,329) and 0.60% of the public corpus carry a registrable domain that
+    /// the url block never sees, concentrated in exactly the TLDs abuse
+    /// prefers - .io x15, .cc x7, .ly x5, .co x5, .ga x4, .gl x3.
+    @Test("a scheme-less domain on an ambiguous TLD yields no url features")
+    func bareDomainOnAnUnlistedTLDIsInvisible() {
+        // `_BARE_TLDS` in data.py lists the TLDs safe to match without a
+        // scheme. Two-letter TLDs that collide with ordinary words after a
+        // missing space ("mail id.convey", "Si.como no") are excluded on
+        // purpose, and urlfeat inherits that regex. The cost is that a lure
+        // can opt out of all 12 features by dropping http:// and picking .co:
+        // the same message scores 0.215 on .co and 0.997 on .com.
+        let lure = "ATO: pay now at ato-gov.pay-now"
+        #expect(UrlFeatureExtractor.hosts(in: lure + ".co").isEmpty)
+        #expect(UrlFeatureExtractor.hosts(in: lure + ".com") == ["ato-gov.pay-now.com"])
+        // A scheme makes the TLD irrelevant, which is why this is a gap in
+        // the bare-domain branch and not in the host parser.
+        #expect(UrlFeatureExtractor.hosts(in: "ATO: https://ato-gov.pay-now.co/p")
+                == ["ato-gov.pay-now.co"])
+        // Widening the list is not a local fix: data.URL_RE also decides
+        // `has_url`, mask() and the dedup/campaign keys every report counts
+        // with, so urlfeat would need its own regex and a full re-measure.
+    }
+
     @Test("short brand names match as words, not substrings")
     func shortBrandsDoNotMatchInsideWords() {
         // "ing" is in the allowlist. If it matched as a substring, this would

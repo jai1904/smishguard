@@ -5,6 +5,7 @@
 //  Created by Jai Padmakar Telang on 10/12/2026.
 //
 
+import Dispatch
 import SwiftUI
 import SmishGuardCore
 
@@ -15,11 +16,34 @@ struct ContentView: View {
     @State private var message = ""
     @State private var model: LinearModel?
     @State private var loadError: String?
+    @State private var prediction: LinearModel.Prediction?
 
-    private var prediction: LinearModel.Prediction? {
+    // Arm D parses 7,315 public-suffix rules and compiles 66 brand regexes on
+    // top of a 2.07 MB JSON load. The extension is where that matters - it
+    // gets a fresh, short-lived process - but it cannot be driven by hand, so
+    // the numbers are read here and the extension logs its own.
+    //
+    // `coldScoreMS` scores a fixed synthetic link at launch rather than
+    // trusting whatever the user does first. Both lazy tables are built on the
+    // first host that gets parsed, and `UrlFeatureExtractor.features` returns
+    // early when there is no link, so a first keystroke or a tap on "Benign
+    // OTP" would report a cheap number and hide the cost in a later score.
+    @State private var loadMS: Double?
+    @State private var coldScoreMS: Double?
+    @State private var firstScoreMS: Double?
+    @State private var lastScoreMS: Double?
+
+    /// Scoring used to be a computed property, which recomputed on every
+    /// keystroke and could not record how long it took. It is now explicit, so
+    /// the cost is both bounded and visible.
+    private func score() {
         guard let model, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return nil }
-        return model.predict(message, explain: true)
+        else { prediction = nil; return }
+        let t = DispatchTime.now().uptimeNanoseconds
+        prediction = model.predict(message, explain: true)
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
+        if firstScoreMS == nil { firstScoreMS = ms }
+        lastScoreMS = ms
     }
 
     var body: some View {
@@ -34,6 +58,7 @@ struct ContentView: View {
 
                 Section("Message") {
                     TextEditor(text: $message)
+                        .onChange(of: message) { score() }
                         .frame(minHeight: 110)
                         .font(.body)
                         .overlay(alignment: .topLeading) {
@@ -65,7 +90,9 @@ struct ContentView: View {
                                         .font(.system(.footnote, design: .monospaced))
                                 }
                             }
-                            Text("Highest-weighted features pushing the score up. These are register words as often as scam words — the model was trained on 2005–2012 UK SMS spam.")
+                            Text(model?.usesURLFeatures == true
+                                 ? "Highest-weighted features pushing the score up. A `url:` prefix is one of the 12 structural link features; the rest are text. Register words still rank high: the 2005–2012 UK corpus is 30% of the training text, and much of the 2025 corpus is a relabelled copy of it."
+                                 : "Highest-weighted features pushing the score up. These are register words as often as scam words — this model was trained on 2005–2012 UK SMS spam only, and scores the link itself not at all.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -90,11 +117,31 @@ struct ContentView: View {
                 if let model {
                     Section {
                         LabeledContent("Features", value: "\(model.featureCount)")
+                        LabeledContent("Link features",
+                                       value: model.usesURLFeatures ? "12 (arm D)" : "none (text only)")
                         LabeledContent("Threshold",
                                        value: String(format: "%.2f", LinearModel.defaultThreshold))
                         LabeledContent("Runs", value: "fully on device")
+                        if let loadMS {
+                            LabeledContent("Model load",
+                                           value: String(format: "%.0f ms", loadMS))
+                        }
+                        if let coldScoreMS {
+                            LabeledContent("Cold score (with link)",
+                                           value: String(format: "%.0f ms", coldScoreMS))
+                        }
+                        if let firstScoreMS {
+                            LabeledContent("Your first score",
+                                           value: String(format: "%.0f ms", firstScoreMS))
+                        }
+                        if let lastScoreMS {
+                            LabeledContent("Latest score",
+                                           value: String(format: "%.1f ms", lastScoreMS))
+                        }
                     } footer: {
-                        Text("No message text leaves this phone. The extension does not use network deferral.")
+                        Text(model.usesURLFeatures
+                             ? "No message text leaves this phone. The extension does not use network deferral. The cold score pays for parsing 7,315 public-suffix rules and compiling 66 brand regexes; both are lazy, so only a message containing a link pays it."
+                             : "No message text leaves this phone. The extension does not use network deferral.")
                     }
                 }
             }
@@ -109,7 +156,17 @@ struct ContentView: View {
             loadError = "model.json is not in the app bundle. Add artifacts/model.json to the SmishGuardApp target."
             return
         }
-        do { model = try LinearModel(contentsOf: url) }
+        let t = DispatchTime.now().uptimeNanoseconds
+        do {
+            let loaded = try LinearModel(contentsOf: url)
+            loadMS = Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
+            // A fixed string, not user text, scored once to pay for both lazy
+            // tables and record what that costs.
+            let cold = DispatchTime.now().uptimeNanoseconds
+            _ = loaded.predict("verify at https://example-bank.id-check.com/a")
+            coldScoreMS = Double(DispatchTime.now().uptimeNanoseconds - cold) / 1e6
+            model = loaded
+        }
         catch { loadError = String(describing: error) }
     }
 }
@@ -159,15 +216,22 @@ private struct ProbabilityBar: View {
     }
 }
 
+/// The labels used to quote probabilities - "clears the line by 0.003",
+/// "scores 0.449". Those were arm A's numbers and the arm D deploy falsified
+/// both on the same day, in a screen whose whole purpose is showing a real
+/// score. Nothing checks a string, so the numbers are gone: tapping a sample
+/// prints the live probability, which cannot go stale. Current values for all
+/// ten probe messages, both arms, come from the "Australian threat-model
+/// probe" suite in `swift test`.
 private enum Samples {
     static let all: [(label: String, text: String)] = [
-        ("Toll scam (clears the line by 0.003)",
+        ("Toll scam",
          "Linkt: You have an unpaid toll of $4.87. Avoid a $195 fine, pay now at linkt-au.pay-toll.com"),
         ("Parcel scam",
          "AusPost: Your parcel is on hold due to an unpaid shipping fee. Reschedule: auspost-redelivery.net/tr"),
         ("Benign OTP",
          "Your Commonwealth Bank NetCode is 442891. Never share this code."),
-        ("Benign appointment (scores 0.449)",
+        ("Benign appointment",
          "Your appointment at Newtown Medical is confirmed for Tue 3:15pm. Reschedule: nmc.com.au/booking"),
     ]
 }
