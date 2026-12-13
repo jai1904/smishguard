@@ -527,8 +527,8 @@ frozen by hash so changing `BRANDS` aborts `build_au_eval.py` by design.
   Cyrillic lookalikes, mathematical alphanumerics, zero-width joiners, a
   Coptic/Deseret/Roman-numeral mix, both lowercase-l and capital-I
   substitutions - were added to `PARITY_STRINGS`, so `swift test` now asserts
-  that `Analyzer.swift` tokenises them exactly as sklearn does. It does: 13
-  tests pass, max |dp| 5.6e-16 over 9,130 rows. That closes a real gap, since
+  that `Analyzer.swift` tokenises them exactly as sklearn does. It does:
+  max |dp| 4.4e-16 over 9,130 rows. That closes a real gap, since
   parity had only ever been proven on mostly-ASCII corpus text and NFKD folds
   mathematical alphanumerics to ASCII while leaving Cyrillic alone. It does
   not cover Unicode the fixture does not contain.

@@ -104,6 +104,33 @@ def main() -> int:
     size_mb = (OUT / "model.json").stat().st_size / 1e6
     print(f"model.json         {len(vocab):,} features, {size_mb:.2f} MB")
 
+    # Refuse to silently downgrade a phone that is running arm D. This script
+    # exports the TEXT-ONLY arm; `scripts/export_url_model.py` exports arm D
+    # with the structural URL features. Both write the same bundle filename,
+    # so running this one after deploying arm D would quietly take the URL
+    # features off the device and move Australian false positives from 34.5%
+    # back to 82.8% - with every test still passing, because the text parity
+    # suite does not care which arm is in the bundle.
+    deployed_v2 = []
+    for dest in BUNDLE_COPIES:
+        if not dest.exists():
+            continue
+        try:
+            if json.loads(dest.read_text()).get("format_version") == 2:
+                deployed_v2.append(dest.relative_to(ROOT))
+        except (json.JSONDecodeError, OSError):
+            pass
+    if deployed_v2 and "--force" not in sys.argv:
+        print("\nNOT syncing to the Xcode bundles: they currently hold a "
+              "format_version 2 (arm D) model.")
+        for d in deployed_v2:
+            print(f"  {d}")
+        print("Overwriting would remove the structural URL features from the "
+              "device. Re-run scripts/export_url_model.py to refresh arm D, "
+              "or pass --force to deploy the text-only arm on purpose.")
+        print("artifacts/model.json was still written.")
+        return 0
+
     synced = 0
     for dest in BUNDLE_COPIES:
         if dest.parent.exists():

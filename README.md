@@ -164,7 +164,7 @@ package that reimplements scoring exactly.
 | | linear baseline | MiniLM (Core ML) |
 |---|---|---|
 | size | **1.36 MB** JSON (23,034 features) | 45.2 MB `.mlpackage` |
-| parity with training | max \|Δp\| **5.55e-16** over 9,130 rows, **0** label disagreements | 6.17e-05 max logit diff |
+| parity with training | max \|Δp\| **4.44e-16** over 9,130 rows, **0** label disagreements | 6.17e-05 max logit diff |
 
 The linear model wins for a Message Filter extension: coremltools cannot
 convert a `TfidfVectorizer` at all, and an extension is a short-lived,
@@ -430,8 +430,8 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       (`ios/.../PublicSuffix.swift`, `UrlFeatures.swift`,
       `scripts/export_suffix_list.py`). The structural URL features and the
       verified-brand override are what take Australian false positives from
-      48.3% to 34.5% to **22.4%**, and none of it was on the phone because it
-      needs the public suffix list — deciding that
+      48.3% to 34.5% to **22.4%**, and none of it could run on the phone
+      without the public suffix list — deciding that
       `commbank-secure.id-check.com` is registered to `id-check.com` and not
       to CommBank is not a thing you can count dots to answer, and the
       extension never goes to the network. The list is now compiled in
@@ -442,23 +442,26 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       cases — **0 host mismatches, 0 feature-vector mismatches**. That last
       population is the one that matters: ICU and Python need not agree on
       `\b`, and `BRAND_RE`, `CONFUSABLE` and `URL_RE` all depend on it, so
-      mostly-ASCII 2012 text could never have tested it. **The device is
-      unchanged so far** — it still runs the text-only artifact at 82.8%
-      Australian false positives. Scoring the URL features on-device, and the
-      override, are not wired in yet. Arm D is now exportable and scorable in
-      Swift — `scripts/export_url_model.py` writes the 12 URL-feature weights
-      beside the text block, `LinearModel.swift` scores both, and the
-      override is behind an explicit `StructuralOverride` flag that is **off
-      by default**. Parity: arm D max |Δp| **7.8e-16** over 13,189 rows with
+      mostly-ASCII 2012 text could never have tested it.
+      `scripts/export_url_model.py` writes the 12 URL-feature weights beside
+      the text block, `LinearModel.swift` scores both, and the override is
+      behind an explicit `StructuralOverride` flag that is **off by
+      default**. Parity: arm D max |Δp| **1.44e-15** over 13,189 rows with
       0 label disagreements, arm E clearing the same 6 messages Python's
-      `StructuralOverride` clears. The export is fitted on the *arms'
+      `StructuralOverride` clears. Every parity figure in this README is
+      reproducible to the digit from a cold `swift test`, which it was not
+      until the scorer stopped summing its sparse dot product in Dictionary
+      order — see `LinearModel.swift`. The export is fitted on the *arms'
       training split* rather than on all data, so `retrain.md`'s 34.5% and
       `au_eval.md`'s 96.2% apply to this artifact directly — refitting on
       everything is what once let arm A be scored and called "the shipped
-      model". What remains is the deployment choice itself: arm E is 22.4%
-      against arm D's 34.5%, but arm E scores §4's vishing probe at 0.0000
-      where D scores it 0.8341, so the override trades Australian precision
-      for a live bypass rather than a hypothetical one. Two defects surfaced,
+      model". **Arm D is the configuration deployed**: both bundle copies now
+      carry it, so the device goes from 82.8% to a measured 34.5% Australian
+      false positives — *once rebuilt in Xcode, which has not been done yet,
+      and the on-device probe has not been re-run*. Arm E was declined
+      despite 22.4%, because it scores §4's vishing probe at 0.0000 where D
+      scores it 0.8341: its override trades Australian precision for a live
+      bypass rather than a hypothetical one. Two defects surfaced,
       neither findable from the data. (1) **The override could be cleared on
       an attacker's link.** `https://commbank.com.au@evil.ru/login` read as
       host `commbank.com.au` because host characters stop at `@`, so strict
@@ -557,7 +560,7 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       paraphrase evidence available is Mendeley's thesaurus augmentation,
       which is how that dataset was built rather than how attackers behave
 - [ ] Transformer fine-tune, compared on F1 / latency / size
-- [x] Linear model exported to JSON + exact Swift reimplementation (parity 5.55e-16)
+- [x] Linear model exported to JSON + exact Swift reimplementation (parity 4.44e-16)
 - [x] `ILMessageFilterExtension` handler written and typechecked against the iOS 27.2 SDK
 - [x] Xcode app + extension targets, signed with a free Personal Team and running on a physical iPhone (iOS 27.2.1)
 - [x] Filter registration confirmed on device (Settings → Messages →
@@ -584,7 +587,7 @@ and read the reports before you need to answer:
    back the shortcut as a clean boolean — the "ablated" models scored *higher*.
 4. **How do you know the Swift model matches the Python one?** Not by
    eyeballing it — `swift test` scores all 9,130 corpus rows through both and
-   asserts max |Δp| < 1e-9. It currently reads 5.55e-16.
+   asserts max |Δp| < 1e-9. It reads 4.44e-16, the same on every run.
 5. **Your precision is 1.000 — so it never false-alarms?** No, and this is the
    most important thing in the repo. That number is an artifact of the corpora.
    On 6,266 real messages from a live phone the same model flags 78%, including

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -54,6 +55,17 @@ from smishguard.urlfeat import FEATURES, features  # noqa: E402
 
 OUT = ROOT / "artifacts"
 POS, SEED = rx.POS, rx.SEED
+
+# Xcode copies resources into each target rather than referencing them, so the
+# bundled model is a separate file from the one the parity tests read. Both are
+# refreshed here, as `export_linear_model.py` does for the text-only arm, so
+# re-exporting updates what actually ships. Gitignored: a model fitted on
+# `p_tr` carries private-corpus tokens in its vocabulary, which is the same
+# reason `au_senders.txt` is kept out of the repo.
+BUNDLE_COPIES = [
+    ROOT / "ios" / "SmishGuardApp" / "SmishGuardApp" / "model.json",
+    ROOT / "ios" / "SmishGuardApp" / "MessageFilter" / "model.json",
+]
 
 
 def main() -> int:
@@ -175,6 +187,22 @@ def main() -> int:
     print(f"  arm E (override on): {cleared} of {len(texts):,} rows cleared to p=0")
     withurl = sum(1 for v in vectors if v[FEATURES.index("n_urls")])
     print(f"parity_url_scores.json {len(texts):,} rows ({withurl:,} carrying a url)")
+
+    # Deploy. The extension loads "model.json" from its own bundle and
+    # `LinearModel` reads format_version 2, so switching arms is a file swap
+    # and needs no Swift change. The override stays off: `StructuralOverride`
+    # defaults to `.off` and the extension does not ask for it.
+    synced = 0
+    for dest in BUNDLE_COPIES:
+        if dest.parent.exists():
+            shutil.copyfile(OUT / "model_url.json", dest)
+            synced += 1
+            print(f"  deployed arm D -> {dest.relative_to(ROOT)}")
+    if synced == 0:
+        print("  (no Xcode targets found; nothing deployed)")
+    else:
+        print(f"  {synced} bundle copies now carry arm D. Rebuild in Xcode to "
+              "put it on the phone.")
     return 0
 
 

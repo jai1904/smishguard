@@ -25,8 +25,20 @@ final class MessageFilterExtension: ILMessageFilterExtension {
     private static let log = Logger(subsystem: "com.smishguard.filter", category: "classify")
 
     /// Loaded once per extension process. The extension is short-lived and
-    /// memory-constrained, so a 1.4 MB JSON model matters: a 45 MB Core ML
-    /// transformer would be far riskier here.
+    /// memory-constrained, so a 2.1 MB JSON model matters: a 45 MB Core ML
+    /// transformer would be far riskier here. It was 1.4 MB while the bundle
+    /// held the text-only arm; arm D's vocabulary is larger because it trains
+    /// on the modern malicious and real benign corpora too.
+    ///
+    /// Arm D also brings the structural URL features, which means the first
+    /// call parses 7,315 public-suffix rules and compiles 66 brand regexes.
+    /// That cost is paid once per process, and the extension gets a fresh
+    /// process often, so it belongs in the latency budget rather than being
+    /// assumed negligible - unmeasured on device as of 2026-12-13.
+    ///
+    /// The verified-brand override (arm E) is NOT enabled: `predict` defaults
+    /// to `.off` and nothing here asks for it. See `LinearModel
+    /// .StructuralOverride` for why that is a decision and not an oversight.
     private static let model: LinearModel? = {
         guard let url = Bundle.main.url(forResource: "model", withExtension: "json") else {
             log.error("model.json missing from extension bundle")

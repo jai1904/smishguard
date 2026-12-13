@@ -221,12 +221,25 @@ public struct LinearModel: Sendable {
             if let idx = vocabulary[f] { counts[idx, default: 0] += 1 }
         }
 
-        var weights: [Int: Double] = [:]
+        // Both sums below run in ascending feature-index order rather than
+        // in `counts`' own order. A Swift Dictionary iterates in a
+        // per-process seeded hash order and floating-point addition is not
+        // associative, so summing in that order moved the last bits of the
+        // score from one run to the next: the parity figure this repo
+        // publishes came out a different multiple of eps each time it was
+        // measured (4.4e-16 to 7.8e-16 observed). Sorting buys
+        // reproducibility, not accuracy: it holds the text figure at
+        // 4.4e-16 but pins arm D's at 1.4e-15, above the range hash order
+        // happened to draw from. Which run-to-run draw is smallest is not a
+        // property worth optimising; being the same number twice is.
+        var weights: [(idx: Int, w: Double)] = []
+        weights.reserveCapacity(counts.count)
         var sumSquares = 0.0
-        for (idx, count) in counts {
+        for idx in counts.keys.sorted() {
+            let count = counts[idx]!
             let tf = sublinearTF ? (1.0 + log(count)) : count
             let w = tf * idf[idx]
-            weights[idx] = w
+            weights.append((idx, w))
             sumSquares += w * w
         }
         let norm = sumSquares > 0 ? sqrt(sumSquares) : 1.0
