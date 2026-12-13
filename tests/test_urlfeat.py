@@ -40,8 +40,8 @@ STRICT = "brand_verified_strict"
     # a port is not part of the host
     ("https://commbank.com.au:8443/login", ["commbank.com.au"]),
     # the span URL_RE matches is too SHORT here: the bare-TLD branch stops at
-    # `au`, and the real registrant is secure93.ga
-    ("ANZ: https://anz.com.au.secure93.ga/login", ["anz.com.au.secure93.ga"]),
+    # `au`, and the real registrant is verify42.ga
+    ("ANZ: https://anz.com.au.verify42.ga/login", ["anz.com.au.verify42.ga"]),
     # ...and too LONG here: a sentence running straight on from a link
     ("track at auspost.com.au.Track your parcel", ["auspost.com.au"]),
     # a scheme's own www host is one url, not two
@@ -166,7 +166,7 @@ def test_any_tld_finds_every_host_arm_d_finds():
     """
     for text in [
         "AusPost: track at https://auspost.com.au/track",
-        "anz.com.au.secure93.ga/login now",
+        "anz.com.au.verify42.ga/login now",
         "win at http://www.urawinner.com now",
         "https://commbank.com.au:8443/login",
         "https://a.com,https://b.net",

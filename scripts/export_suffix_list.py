@@ -73,7 +73,11 @@ EDGE_HOSTS = [
     # depth and case and trailing dots
     "a.b.c.d.e.f.com", "FOO.COM", "trailing.com.", "dots..com", "a..b.com",
     # the host shape that made urlfeat stop trusting URL_RE's span
-    "anz.com.au.secure93.ga", "commbank-secure.id-check.com",
+    # `anz.com.au.verify42.ga` is a synthetic stand-in: same shape as a real
+    # held-out Australian campaign (brand's genuine domain as a subdomain
+    # prefix, real registrant on a TLD `_BARE_TLDS` does not list), invented
+    # hostname. Held-out text must not appear in a fixture or a test.
+    "anz.com.au.verify42.ga", "commbank-secure.id-check.com",
     "my.gov.au", "service.nsw.gov.au", "apps.apple.com",
     # shorteners
     "bit.ly", "t.co", "lnkd.in", "amzn.to", "goo.gle",
@@ -272,7 +276,7 @@ enum BrandData {{
         "CommBank alert: verify now at https://commbank-secure.id-check.com "
         + "or read more at https://commbank.com.au",
         # brand as a subdomain prefix someone else registered
-        "ANZ: unusual login. Confirm at https://anz.com.au.secure93.ga/login",
+        "ANZ: unusual login. Confirm at https://anz.com.au.verify42.ga/login",
         # a neutral domain alongside the brand's own
         "Apple: get the app at https://apps.apple.com/au/app and "
         + "manage at https://apple.com",

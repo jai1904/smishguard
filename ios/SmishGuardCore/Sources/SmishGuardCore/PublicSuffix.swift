@@ -8,7 +8,7 @@ import Foundation
 /// `id-check.com`. `auspost.com.au` is registered to the brand itself. The
 /// whole brand-verification idea rests on telling those apart, and that needs
 /// the suffix list, because no amount of counting dots distinguishes
-/// `anz.com.au` from `anz.com.secure93.ga`.
+/// `anz.com.au` from `anz.com.verify42.ga`.
 ///
 /// Mirrors `tldextract` as `src/smishguard/urlfeat.py` configures it, which
 /// matters in two places that are easy to get wrong:

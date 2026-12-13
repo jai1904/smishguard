@@ -724,8 +724,11 @@ and read the reports before you need to answer:
    structure has to be able to overrule the text, not vote against it.
 9. **How did you catch the override being unsafe?** By measuring it against
    3,329 real phishing campaigns before wiring it in. One got cleared:
-   `anz.com.au.secure93.ga` — registered domain `secure93.ga`, brand as a
-   subdomain prefix. Our `URL_RE` stopped at the first recognised bare TLD,
+   `anz.com.au.verify42.ga` — registered domain `verify42.ga`, brand as a
+   subdomain prefix. (That hostname is invented. The campaign it models is in
+   the held-out Australian set; its real host was quoted verbatim throughout
+   the parser and its tests until a corpus-wide sweep found it, which is
+   exactly the leak the frozen manifest exists to prevent.) Our `URL_RE` stopped at the first recognised bare TLD,
    so the host read as `anz.com.au` and verification passed. The fix re-reads
    the host from source and trims trailing labels until the public suffix
    list recognises one. Wrongly cleared phishing: 1 → 0 *on this corpus* —
@@ -742,7 +745,7 @@ and read the reports before you need to answer:
     sector, not by reading which test messages failed, so the result is a
     real negative rather than a tuning artifact.)
 11. **Any bugs that only showed up at scale?** Two, both in URL parsing.
-    `URL_RE` truncated `anz.com.au.secure93.ga` to `anz.com.au`, which let a
+    `URL_RE` truncated `anz.com.au.verify42.ga` to `anz.com.au`, which let a
     real phishing message pass verification. And brand matching used
     substrings, so adding ING made `ing` match *including*, *signing* and
     *Everything* — inflating apparent detection on real phishing from a true

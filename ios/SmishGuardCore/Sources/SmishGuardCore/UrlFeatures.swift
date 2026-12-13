@@ -158,8 +158,8 @@ public enum UrlFeatureExtractor {
     ///
     /// Reads from `text`, not from the span `urlRE` matched, because that span
     /// is too short for the case this module exists to catch: the bare-TLD
-    /// branch stops at the first recognised TLD, so `anz.com.au.secure93.ga`
-    /// matches only as `anz.com.au`, and the real registrant is `secure93.ga`.
+    /// branch stops at the first recognised TLD, so `anz.com.au.verify42.ga`
+    /// matches only as `anz.com.au`, and the real registrant is `verify42.ga`.
     ///
     /// Userinfo is why this is not a plain host-character match. Host
     /// characters stop at `@`, so `https://commbank.com.au@evil.ru/login`

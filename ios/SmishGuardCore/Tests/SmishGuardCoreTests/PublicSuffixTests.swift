@@ -72,8 +72,8 @@ struct PublicSuffixTests {
         // The whole point of carrying a suffix list onto the phone.
         #expect(PublicSuffix.parse("commbank-secure.id-check.com").registeredDomain
                 == "id-check.com")
-        #expect(PublicSuffix.parse("anz.com.au.secure93.ga").registeredDomain
-                == "secure93.ga")
+        #expect(PublicSuffix.parse("anz.com.au.verify42.ga").registeredDomain
+                == "verify42.ga")
         #expect(PublicSuffix.parse("auspost.com.au").registeredDomain == "auspost.com.au")
         #expect(PublicSuffix.parse("service.nsw.gov.au").registeredDomain == "nsw.gov.au")
     }

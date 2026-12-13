@@ -120,7 +120,7 @@ struct UrlModelParityTests {
         let model = try LinearModel(data: data)
         let samples = [
             "CommBank: verify now https://commbank.com.au@evil.ru/login",
-            "ANZ: confirm at https://anz.com.au.secure93.ga/login",
+            "ANZ: confirm at https://anz.com.au.verify42.ga/login",
             "AusPost: your parcel is ready. Track at https://auspost.com.au/track",
             "running 10 mins late, see you there",
         ]

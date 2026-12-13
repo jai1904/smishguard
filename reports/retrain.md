@@ -195,9 +195,9 @@ The first version of the override cleared a real phishing message:
 
 ```
   ANZ: $65.37 sent to [name] - 03/08. If this was NOT done by you,
-  visit: anz.com.au.secure93.ga/
+  visit: anz.com.au.verify42.ga/
 ```
-**1. Host truncation.** The registered domain is `secure93.ga`; the
+**1. Host truncation.** The registered domain is `verify42.ga`; the
 brand is a subdomain prefix.
 `URL_RE` stops at the first recognised bare TLD, so the host read as
 `anz.com.au` and verification passed. `urlfeat.hosts` now re-reads the

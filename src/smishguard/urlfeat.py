@@ -225,7 +225,7 @@ def _host_at(text: str, off: int) -> str | None:
 
     Reads from `text`, not from URL_RE's matched span, because that span is
     too short for the case this whole module exists to catch: the bare-TLD
-    branch stops at the first recognised TLD, so `anz.com.au.secure93.ga`
+    branch stops at the first recognised TLD, so `anz.com.au.verify42.ga`
     matches only as `anz.com.au`. Reading host characters from the text and
     then trimming to a valid suffix recovers the real registrant.
 
@@ -263,9 +263,12 @@ def hosts(text: str, *, any_tld: bool = False) -> list[str]:
     extent in either direction.
 
     Too short: the bare-TLD branch stops at the first recognised TLD, so
-    `anz.com.au.secure93.ga` matches only as `anz.com.au` - which inverts the
-    verdict, because the registered domain is `secure93.ga` and the brand is
-    just a subdomain prefix. A real NC State campaign does exactly this.
+    `anz.com.au.verify42.ga` matches only as `anz.com.au` - which inverts the
+    verdict, because the registered domain is `verify42.ga` and the brand is
+    just a subdomain prefix. A real NC State campaign does exactly this -
+    but the hostname written here is invented. The campaign it is modelled
+    on belongs to the held-out Australian set, and held-out text has no
+    business sitting in the parser it shaped, or in the tests for it.
     `_trim_to_valid_suffix` handles the mirror case, a sentence running
     straight on from a link.
 

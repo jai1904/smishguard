@@ -246,7 +246,7 @@ struct UrlFeatureTests {
     @Test("a brand in a subdomain is a mismatch, not a verification")
     func brandInSubdomainIsMismatch() {
         let f = UrlFeatureExtractor.features(
-            "ANZ: unusual login. Confirm at https://anz.com.au.secure93.ga/login")
+            "ANZ: unusual login. Confirm at https://anz.com.au.verify42.ga/login")
         #expect(f.brandMismatch == 1.0)
         #expect(f.brandInSubdomain == 1.0)
         #expect(f.brandVerified == 0.0)
