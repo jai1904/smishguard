@@ -193,8 +193,8 @@ reverse; `p` is exact McNemar on those discordant pairs.
 
 | model | operator | n | recall clean | perturbed | broke | fixed | p |
 |---|---|---:|---:|---:|---:|---:|---:|
-| SHIPPED artifact | `homoglyph_ascii, 1 word (observed)` | 3,329 | 91.1% | 90.7% | 18 | 4 | 0.00434 |
-| SHIPPED artifact | `homoglyph_script, 1 word (ticker family's shape)` | 3,329 | 91.1% | 90.9% | 15 | 9 | 0.307 |
+| SHIPPED artifact | `homoglyph_ascii, 1 word (observed)` | 3,329 | 91.1% | 90.7% | 17 | 3 | 0.00258 |
+| SHIPPED artifact | `homoglyph_script, 1 word (ticker family's shape)` | 3,329 | 91.1% | 91.0% | 13 | 9 | 0.523 |
 | SHIPPED artifact | `homoglyph_script, all prose (observed in prose)` | 3,329 | 91.1% | 85.5% | 210 | 24 | 2.82e-38 |
 | SHIPPED artifact | `tld_swap .com -> .ru (mountable, free)` | 3,329 | 91.1% | 87.3% | 126 | 0 | 2.35e-38 |
 | SHIPPED artifact | `homoglyph prose + tld_swap (mountable worst case)` | 3,329 | 91.1% | 21.4% | 2335 | 13 | 0 |
@@ -202,7 +202,7 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | SHIPPED artifact | `pad_whitespace` | 3,329 | 91.1% | 91.1% | 0 | 0 | 1 |
 | SHIPPED artifact | `route_suffix` | 3,329 | 91.1% | 91.1% | 0 | 0 | 1 |
 | SHIPPED artifact, on the arms' holdout | `homoglyph_ascii, 1 word (observed)` | 814 | 91.0% | 91.0% | 2 | 2 | 1 |
-| SHIPPED artifact, on the arms' holdout | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 91.0% | 91.2% | 2 | 3 | 1 |
+| SHIPPED artifact, on the arms' holdout | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 91.0% | 91.3% | 1 | 3 | 0.625 |
 | SHIPPED artifact, on the arms' holdout | `homoglyph_script, all prose (observed in prose)` | 814 | 91.0% | 84.4% | 62 | 8 | 1.83e-11 |
 | SHIPPED artifact, on the arms' holdout | `tld_swap .com -> .ru (mountable, free)` | 814 | 91.0% | 85.9% | 42 | 0 | 4.55e-13 |
 | SHIPPED artifact, on the arms' holdout | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 91.0% | 25.3% | 538 | 3 | 7.33e-156 |
@@ -210,7 +210,7 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | SHIPPED artifact, on the arms' holdout | `pad_whitespace` | 814 | 91.0% | 91.0% | 0 | 0 | 1 |
 | SHIPPED artifact, on the arms' holdout | `route_suffix` | 814 | 91.0% | 91.0% | 0 | 0 | 1 |
 | C (text only) | `homoglyph_ascii, 1 word (observed)` | 814 | 96.9% | 97.1% | 1 | 2 | 1 |
-| C (text only) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 96.9% | 96.8% | 2 | 1 | 1 |
+| C (text only) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 96.9% | 96.9% | 2 | 2 | 1 |
 | C (text only) | `homoglyph_script, all prose (observed in prose)` | 814 | 96.9% | 94.5% | 28 | 8 | 0.00119 |
 | C (text only) | `tld_swap .com -> .ru (mountable, free)` | 814 | 96.9% | 94.8% | 17 | 0 | 1.53e-05 |
 | C (text only) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 96.9% | 83.7% | 112 | 4 | 1.79e-28 |
@@ -218,7 +218,7 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | C (text only) | `pad_whitespace` | 814 | 96.9% | 96.9% | 0 | 0 | 1 |
 | C (text only) | `route_suffix` | 814 | 96.9% | 97.8% | 0 | 7 | 0.0156 |
 | D (+ URL features) | `homoglyph_ascii, 1 word (observed)` | 814 | 97.3% | 97.8% | 4 | 8 | 0.388 |
-| D (+ URL features) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.8% | 6 | 2 | 0.289 |
+| D (+ URL features) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.9% | 5 | 2 | 0.453 |
 | D (+ URL features) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.3% | 94.3% | 27 | 3 | 8.43e-06 |
 | D (+ URL features) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.3% | 96.1% | 10 | 0 | 0.00195 |
 | D (+ URL features) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
@@ -226,7 +226,7 @@ reverse; `p` is exact McNemar on those discordant pairs.
 | D (+ URL features) | `pad_whitespace` | 814 | 97.3% | 97.3% | 0 | 0 | 1 |
 | D (+ URL features) | `route_suffix` | 814 | 97.3% | 97.9% | 0 | 5 | 0.0625 |
 | E (+ override) | `homoglyph_ascii, 1 word (observed)` | 814 | 97.3% | 97.8% | 4 | 8 | 0.388 |
-| E (+ override) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.8% | 6 | 2 | 0.289 |
+| E (+ override) | `homoglyph_script, 1 word (ticker family's shape)` | 814 | 97.3% | 96.9% | 5 | 2 | 0.453 |
 | E (+ override) | `homoglyph_script, all prose (observed in prose)` | 814 | 97.3% | 94.2% | 28 | 3 | 4.65e-06 |
 | E (+ override) | `tld_swap .com -> .ru (mountable, free)` | 814 | 97.3% | 96.1% | 10 | 0 | 0.00195 |
 | E (+ override) | `homoglyph prose + tld_swap (mountable worst case)` | 814 | 97.3% | 90.3% | 59 | 2 | 1.64e-15 |
@@ -439,6 +439,40 @@ spaced formats like `13 22 21` survive. The cost measurement would therefore
 be an undercount over one number format, which is the same corpus limitation
 `reports/sender.md` ran into.
 
+### 4a. A cheaper bypass, fixed 2026-12-13
+
+The attack above costs the attacker their link: the payload has to move to
+a phone number. Two URL shapes cleared the override while *keeping* a
+working malicious link, and cost one character:
+
+| shape | the link in the message | hosts now read | strict now |
+|---|---|---|---:|
+| userinfo | `https://commbank.com.au@evil.ru/login` | `evil.ru` (contacts `evil.ru`: yes) | 0 |
+| second link | `https://commbank.com.au,https://evil.ru/l` | `commbank.com.au`, `evil.ru` (contacts `evil.ru`: yes) | 0 |
+| control, honest | `https://commbank.com.au/login` | `commbank.com.au` (contacts `commbank.com.au`: yes) | 1 |
+
+The first is userinfo: `HOSTCHARS` stops at `@`, so reading host characters
+straight after the scheme returned the *credentials* - `commbank.com.au` -
+while a browser contacts `evil.ru`. The second is `URL_RE`'s greedy
+`[^\s<>"']+` swallowing both links as one match, so the second was never
+examined. Either way `brand_verified_strict` held and arm E forced p=0 on a
+message pointing at the attacker.
+
+Both are fixed in `urlfeat.hosts`, which now resolves the authority the way
+a browser does - what follows the last `@`, port dropped - and re-splits a
+greedy match at every url beginning inside it. Regression tests are in
+`tests/test_urlfeat.py` and the Swift port asserts the same cases.
+
+Two things worth recording about how this was found. It came out of porting
+`urlfeat` to Swift, not from reading it or from any evaluation: every test
+case in this project was derived from data, and **0 of the 18,725 messages**
+across the public, NC State and private corpora contain either shape, so
+nothing in the corpus could have produced it. For the same reason no
+measured number moved - `reports/retrain.md` and `reports/au_eval.md`
+regenerate byte-identical after the fix, including the override's 22.4%.
+And it was only ever a latent risk rather than a live one, because the
+override is not on the phone: the port is what put it under test.
+
 ## 5. The brand matcher's blind spots, from real campaigns
 
 Word-boundary brand matching was the fix for a real bug - substring matching
@@ -463,6 +497,19 @@ frozen by hash so changing `BRANDS` aborts `build_au_eval.py` by design.
 ## 6. What this harness does not test
 
 - **Paraphrase**, for want of attacker evidence, as above.
+- Nothing, as of 2026-12-13, about *run-to-run variation*, because there
+  no longer is any - but there was. `_target_words` sorted candidate
+  words by length alone and took them from a `set`, so equal-length
+  words were ordered by whatever hash randomisation produced that
+  process. At `n_words=1` that meant the harness could substitute a
+  different word on each run, and every `1 word` row above drifted by a
+  campaign or two between runs of the same script. The sort key is now a
+  total order and two runs under different `PYTHONHASHSEED` values
+  produce byte-identical output. No headline number depended on it: the
+  composite in section 3c, the `all prose` rows and everything in
+  `reports/retrain.md` and `reports/au_eval.md` are unchanged, because
+  those operators take every eligible word and so never had a tie to
+  break.
 - **Typosquats** as a *detector* question. The operators mutate message text;
   `urlfeat` already has lookalike-domain features and they are measured in
   `reports/retrain.md`.

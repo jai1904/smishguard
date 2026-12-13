@@ -218,6 +218,95 @@ enum BrandData {{
     (ARTIFACTS / "parity_hosts.json").write_text(
         json.dumps({"cases": cases}, indent=1), encoding="utf-8")
     print(f"parity_hosts.json       {len(cases)} host cases")
+
+    # ---- full feature-vector parity, on real corpus text ----
+    #
+    # Hand-written cases test what I thought to test. These are every message
+    # the public corpora actually contain, which is where the shapes that
+    # broke host extraction came from in the first place. Private and NC State
+    # text is NOT written here: both are gitignored and not redistributable,
+    # and artifacts/ is gitignored but the distinction is worth keeping.
+    from smishguard.data import dedup, load_all
+    from smishguard.urlfeat import FEATURES, features, hosts
+
+    # The public corpora are 2012-era UK spam and ham, and the brand table is
+    # mostly Australian, so they contain no strictly-verified message at all -
+    # 0 of 9,130. The one feature the override acts on would go untested. These
+    # probes exercise each path deliberately. They are synthetic inputs with
+    # Python as the oracle, invented here rather than drawn from any evaluation
+    # set: the Australian 58 and the 184-campaign attack set are held out and
+    # nothing may be read off them, including which text makes a feature fire.
+    PROBES = [
+        # strict verification: brand named, every host registered to it
+        "AusPost: your parcel is ready. Track at https://auspost.com.au/track",
+        "CommBank: card ending 00 approved. Details at https://commbank.com.au",
+        # ... and the decoy that strict verification exists to defeat
+        "CommBank alert: verify now at https://commbank-secure.id-check.com "
+        + "or read more at https://commbank.com.au",
+        # brand as a subdomain prefix someone else registered
+        "ANZ: unusual login. Confirm at https://anz.com.au.secure93.ga/login",
+        # a neutral domain alongside the brand's own
+        "Apple: get the app at https://apps.apple.com/au/app and "
+        + "manage at https://apple.com",
+        # shortener, which blocks strict verification even with a named brand
+        "Medicare: your claim is processed. See https://bit.ly/3xYzAbC",
+        # raw IP host
+        "Westpac: action required http://192.168.13.7/verify",
+        # confusable capital I inside a lowercase word
+        "Your AusPost deIivery is held: https://auspost.com.au/redeliver",
+        # nonstandard suffix and a hyphenated, digit-bearing domain
+        "Linkt toll unpaid: https://linkt-pay93.xyz/au",
+        # deep subdomain
+        "myGov: https://a.b.c.d.my.gov.au/notice",
+        # brand named, no link at all
+        "Telstra: your bill is ready. Reply STOP to opt out.",
+        # no brand, no link
+        "running 10 mins late, see you there",
+        # --- shapes that stress URL_RE and the anchored host match, which are
+        # the riskiest parts of the hand-translation ---
+        "sentence runs straight into auspost.com.au.Track your parcel now",
+        "WWW.AUSPOST.COM.AU/TRACK shouting in caps",
+        "scheme with port https://commbank.com.au:8443/login",
+        "userinfo in the url https://user:pw@anz.com.au/path",
+        "two links together https://a.com,https://b.net end",
+        "bare domain mid-sentence: visit example.com, then leave",
+        "trailing punctuation https://auspost.com.au/track.",
+        "parens (https://linkt.com.au/pay) and brackets [telstra.com]",
+        "ambiguous two-letter tld not matched: mail id.convey the message",
+        "doubled dots host http://dots..com/x",
+        "hyphen at a label edge http://-lead.com/ and http://trail-.com/",
+        "very deep http://a.b.c.d.e.f.g.h.auspost.com.au/x",
+        "punycode host https://xn--p1ai/path and https://foo.xn--p1ai/y",
+        "uppercase scheme HTTPS://COMMBANK.COM.AU/x",
+        "no tld http://localhost:8080/admin",
+        "ip with port http://10.0.0.1:81/a",
+        "query and fragment https://my.gov.au/a?b=c#d",
+        "unicode text \u0440\u0444 beside https://auspost.com.au/t",
+        # --- the two override bypasses fixed on 2026-12-13; every one of
+        # these resolves to an attacker domain in a browser ---
+        "CommBank: verify now https://commbank.com.au@evil.ru/login",
+        "CommBank: verify https://commbank.com.au,https://evil.ru/login",
+        "CommBank https://commbank.com.au and https://evil.ru/x",
+        "AusPost: track https://user:pw@auspost.com.au.evil.ru/t",
+        "ANZ https://anz.com.au:8443@203.0.113.9/x",
+    ]
+    corpus = dedup(load_all())
+    texts = corpus["text"].astype(str).tolist() + PROBES
+    rows = [{"text": t, "hosts": hosts(t),
+             "vector": [features(t)[k] for k in FEATURES]} for t in texts]
+    (ARTIFACTS / "parity_urlfeat.json").write_text(
+        json.dumps({"feature_names": FEATURES, "rows": rows}), encoding="utf-8")
+    withurl = sum(1 for r in rows if r["hosts"])
+    strict = sum(1 for r in rows if r["vector"][FEATURES.index("brand_verified_strict")])
+    print(f"parity_urlfeat.json     {len(rows):,} rows "
+          f"({len(PROBES)} probes; {withurl:,} with a host, "
+          f"{strict} strictly verified)")
+    nonzero = sum(1 for i, k in enumerate(FEATURES)
+                  if any(r["vector"][i] for r in rows))
+    if nonzero < len(FEATURES):
+        dead = [k for i, k in enumerate(FEATURES)
+                if not any(r["vector"][i] for r in rows)]
+        print(f"  WARNING: never fires, so never tested: {dead}")
     return 0
 
 

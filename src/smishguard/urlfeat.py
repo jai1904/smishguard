@@ -112,7 +112,10 @@ SHORTENERS = {
 BRAND_RE = {b: re.compile(rf"\b{re.escape(b)}\b", re.I) for b in BRANDS}
 
 IPV4 = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
-SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
+# No `^`: this is used with `.match(text, pos)`, which already anchors at
+# `pos`, whereas `^` would only ever match at the start of the whole string
+# and so would silently never skip the scheme.
+SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.I)
 # A capital I, capital O or a digit standing inside an otherwise lowercase
 # word: deIivery, appIepay, c0inbase. Lowercase `l` is deliberately NOT here -
 # it is the legitimate letter, and including it matches "balance".
@@ -176,27 +179,87 @@ def _trim_to_valid_suffix(host: str) -> str:
     return host
 
 
+# A URL's authority, coarsely: host characters plus the `@` and `:` that
+# userinfo and a port introduce. Read wide, then resolve, then narrow back to
+# host characters - reading straight with HOSTCHARS stops at `@` and hands
+# back credentials as if they were the host.
+AUTHORITY_CHARS = re.compile(r"[A-Za-z0-9._\-@:]+")
+# A url beginning, used to re-split a greedy match that swallowed a second one.
+URL_START = re.compile(r"https?://|www\.", re.I)
+
+
+def _host_at(text: str, off: int) -> str | None:
+    """Host actually contacted by the URL starting at `off`, or None.
+
+    Reads from `text`, not from URL_RE's matched span, because that span is
+    too short for the case this whole module exists to catch: the bare-TLD
+    branch stops at the first recognised TLD, so `anz.com.au.secure93.ga`
+    matches only as `anz.com.au`. Reading host characters from the text and
+    then trimming to a valid suffix recovers the real registrant.
+
+    Userinfo is why this is not just `HOSTCHARS.match(text, off)`, which was
+    the previous implementation. `HOSTCHARS` stops at `@`, so
+    `https://commbank.com.au@evil.ru/login` returned `commbank.com.au` - the
+    credentials - while a browser contacts `evil.ru`. That cleared the
+    structural override on a link resolving to the attacker. The authority is
+    resolved the way a browser does it: take what follows the LAST `@`, then
+    drop the port.
+    """
+    am = AUTHORITY_CHARS.match(text, off)
+    if not am:
+        return None
+    authority = am.group(0)
+    if "@" in authority:
+        # Last `@` wins; anything before it is credentials, not a host.
+        authority = authority.rsplit("@", 1)[1]
+    authority = authority.split(":", 1)[0]
+    hm = HOSTCHARS.match(authority)
+    if not hm:
+        return None
+    return _trim_to_valid_suffix(hm.group(0).lower().strip("."))
+
+
 def hosts(text: str) -> list[str]:
     """Hosts of every URL in `text`.
 
-    Does NOT use the span URL_RE matched. That pattern stops at the first
-    recognised bare TLD, so `anz.com.au.secure93.ga` is captured as
-    `anz.com.au` - which inverts the verdict, because the registered domain
-    is `secure93.ga` and the brand is just a subdomain prefix. A real
-    phishing message in the NC State corpus does exactly this. URL_RE is
-    fine for its own job (has_url, masking), where truncation is harmless;
-    it is not safe to read a host from.
+    Reads the host from URL_RE's matched span, but does NOT trust the span's
+    extent in either direction.
+
+    Too short: the bare-TLD branch stops at the first recognised TLD, so
+    `anz.com.au.secure93.ga` matches only as `anz.com.au` - which inverts the
+    verdict, because the registered domain is `secure93.ga` and the brand is
+    just a subdomain prefix. A real NC State campaign does exactly this.
+    `_trim_to_valid_suffix` handles the mirror case, a sentence running
+    straight on from a link.
+
+    Too long: the scheme branch's `[^\\s<>"']+` is greedy and swallows a
+    following link, so `a.com,https://b.net` arrives as one match and `b.net`
+    was never examined at all. Each span is therefore re-split at every url
+    beginning inside it.
+
+    URL_RE itself is left alone. It is fine for its own jobs - `has_url`,
+    masking, dedup keys - and it feeds the whole corpus pipeline, so widening
+    it to fix host reading would move numbers that have nothing to do with
+    hosts.
     """
     out = []
     for m in URL_RE.finditer(text):
-        off = m.start()
-        sm = SCHEME.match(m.group(0))
-        if sm:
-            off += sm.end()
-        hm = HOSTCHARS.match(text, off)
-        if not hm:
-            continue
-        out.append(_trim_to_valid_suffix(hm.group(0).lower().strip(".")))
+        span = m.group(0)
+        # Offsets, in `text`, of every url beginning inside this span. A span
+        # usually holds exactly one; a greedy match holds more. A `www.` that
+        # directly follows `://` is the host of the scheme already counted,
+        # not a second url - without that test, `http://www.x.com` yields its
+        # host twice and inflates `n_urls`.
+        starts = [m.start() + mm.start() for mm in URL_START.finditer(span)
+                  if text[max(0, m.start() + mm.start() - 3):
+                          m.start() + mm.start()] != "://"]
+        if m.start() not in starts:
+            starts.insert(0, m.start())
+        for start in starts:
+            sm = SCHEME.match(text, start)
+            h = _host_at(text, sm.end() if sm else start)
+            if h:
+                out.append(h)
     return out
 
 

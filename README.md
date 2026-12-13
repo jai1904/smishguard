@@ -322,6 +322,7 @@ scripts/
   diagnose_au_precision.py -> reports/au_precision.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
   export_suffix_list.py -> ios/.../PublicSuffixData.swift + BrandData.swift
+                          + artifacts/parity_hosts.json, parity_urlfeat.json
 ```
 
 Raw data is gitignored: licences may forbid redistribution, so the repo ships
@@ -424,6 +425,33 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       flips). Two review-caught construction bugs are written up in the
       report: DoorDash counted as Australian, and 7 campaigns scored on text
       naming no Australian institution at all
+- [x] **`urlfeat` ported to Swift, and porting it found two bugs**
+      (`ios/.../PublicSuffix.swift`, `UrlFeatures.swift`,
+      `scripts/export_suffix_list.py`). The structural URL features and the
+      verified-brand override are what take Australian false positives from
+      48.3% to 34.5% to **22.4%**, and none of it was on the phone because it
+      needs the public suffix list — deciding that
+      `commbank-secure.id-check.com` is registered to `id-check.com` and not
+      to CommBank is not a thing you can count dots to answer, and the
+      extension never goes to the network. The list is now compiled in
+      (MPL-2.0, 7,315 rules including 444 punycode forms the Python side gets
+      for free from IDNA decoding), with parity asserted over 9,165 rows: **0
+      host mismatches, 0 feature-vector mismatches**. Two defects surfaced,
+      neither findable from the data. (1) **The override could be cleared on
+      an attacker's link.** `https://commbank.com.au@evil.ru/login` read as
+      host `commbank.com.au` because host characters stop at `@`, so strict
+      verification held and arm E forced p=0 on a message the browser sends
+      to `evil.ru`; a second link joined by a comma was swallowed by
+      `URL_RE`'s greedy match and never examined. **0 of 18,725** real
+      messages contain either shape, which is why every data-derived test
+      passed, and why no measured number moved when it was fixed —
+      `retrain.md` and `au_eval.md` regenerate byte-identical. It was latent
+      rather than live: the override is not deployed, and the port is what
+      put it under test. (2) **The adversarial harness was not
+      reproducible.** `_target_words` sorted by length alone over a `set`, so
+      equal-length words were ordered by hash randomisation and every `1
+      word` row drifted between runs. Now a total order, byte-identical
+      across `PYTHONHASHSEED` values. No headline number depended on it
 - [ ] **Australian benign data in *training* — diagnosed; slow, not blocked**
       (`reports/au_precision.md`). Arm C flags 48.3% of the legitimate
       Australian 58, and none of the three obvious explanations is the

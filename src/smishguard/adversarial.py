@@ -91,11 +91,19 @@ def _target_words(text: str, n: int, table: dict[str, str]) -> list[str]:
     function words, so length is a reasonable stand-in for what they pick. It is
     deliberately not "the word the model weights most": that would assume the
     attacker can read the model.
+
+    The sort key is a TOTAL order, and has to be. Sorting only on length left
+    equal-length words in whatever order `set` iteration produced, which varies
+    between processes under hash randomisation, so at n=1 the harness could
+    substitute a different word on each run. That made every `1 word` row in
+    `reports/adversarial.md` irreproducible - two runs of the same script
+    disagreed by a few campaigns. Alphabetical is an arbitrary tie-break, but
+    an arbitrary fixed one is the point.
     """
     safe = _protected(text)
     cands = [w for w in WORD.findall(text)
              if any(c in table for c in w) and w not in safe]
-    return sorted(set(cands), key=len, reverse=True)[:n]
+    return sorted(set(cands), key=lambda w: (-len(w), w))[:n]
 
 
 def homoglyph_ascii(text: str, n_words: int = 1) -> str:

@@ -48,7 +48,7 @@ from smishguard.model import (  # noqa: E402
 from smishguard.sender import brands_claimed  # noqa: E402
 from smishguard.shipped import oov_floor, score_shipped  # noqa: E402
 from smishguard.split import grouped_split  # noqa: E402
-from smishguard.urlfeat import CONFUSABLE, features  # noqa: E402
+from smishguard.urlfeat import CONFUSABLE, features, hosts  # noqa: E402
 
 OUT = ROOT / "reports/adversarial.md"
 NCSU = ROOT / "data/raw/ncsu/phishing_messages.csv"
@@ -740,6 +740,46 @@ def main() -> int:
     w("be an undercount over one number format, which is the same corpus limitation")
     w("`reports/sender.md` ran into.\n")
 
+    w("### 4a. A cheaper bypass, fixed 2026-12-13\n")
+    w("The attack above costs the attacker their link: the payload has to move to")
+    w("a phone number. Two URL shapes cleared the override while *keeping* a")
+    w("working malicious link, and cost one character:\n")
+    w("| shape | the link in the message | hosts now read | strict now |")
+    w("|---|---|---|---:|")
+    for label, probe, browser in [
+        ("userinfo", "https://commbank.com.au@evil.ru/login", "evil.ru"),
+        ("second link", "https://commbank.com.au,https://evil.ru/l", "evil.ru"),
+        ("control, honest", "https://commbank.com.au/login", "commbank.com.au"),
+    ]:
+        msg = f"CommBank: verify at {probe}"
+        got = hosts(msg)
+        flag = "yes" if browser in got else "**NO**"
+        w(f"| {label} | `{probe}` | {', '.join('`'+h+'`' for h in got)} "
+          f"(contacts `{browser}`: {flag}) | "
+          f"{features(msg)['brand_verified_strict']:.0f} |")
+    w("")
+    w("The first is userinfo: `HOSTCHARS` stops at `@`, so reading host characters")
+    w("straight after the scheme returned the *credentials* - `commbank.com.au` -")
+    w("while a browser contacts `evil.ru`. The second is `URL_RE`'s greedy")
+    w("`[^\\s<>\"']+` swallowing both links as one match, so the second was never")
+    w("examined. Either way `brand_verified_strict` held and arm E forced p=0 on a")
+    w("message pointing at the attacker.")
+    w("")
+    w("Both are fixed in `urlfeat.hosts`, which now resolves the authority the way")
+    w("a browser does - what follows the last `@`, port dropped - and re-splits a")
+    w("greedy match at every url beginning inside it. Regression tests are in")
+    w("`tests/test_urlfeat.py` and the Swift port asserts the same cases.")
+    w("")
+    w("Two things worth recording about how this was found. It came out of porting")
+    w("`urlfeat` to Swift, not from reading it or from any evaluation: every test")
+    w("case in this project was derived from data, and **0 of the 18,725 messages**")
+    w("across the public, NC State and private corpora contain either shape, so")
+    w("nothing in the corpus could have produced it. For the same reason no")
+    w("measured number moved - `reports/retrain.md` and `reports/au_eval.md`")
+    w("regenerate byte-identical after the fix, including the override's 22.4%.")
+    w("And it was only ever a latent risk rather than a live one, because the")
+    w("override is not on the phone: the port is what put it under test.\n")
+
     w("## 5. The brand matcher's blind spots, from real campaigns\n")
     w("Word-boundary brand matching was the fix for a real bug - substring matching")
     w("made `ing` match *including* - but it has the opposite failure. These are the")
@@ -761,6 +801,19 @@ def main() -> int:
 
     w("## 6. What this harness does not test\n")
     w("- **Paraphrase**, for want of attacker evidence, as above.")
+    w("- Nothing, as of 2026-12-13, about *run-to-run variation*, because there")
+    w("  no longer is any - but there was. `_target_words` sorted candidate")
+    w("  words by length alone and took them from a `set`, so equal-length")
+    w("  words were ordered by whatever hash randomisation produced that")
+    w("  process. At `n_words=1` that meant the harness could substitute a")
+    w("  different word on each run, and every `1 word` row above drifted by a")
+    w("  campaign or two between runs of the same script. The sort key is now a")
+    w("  total order and two runs under different `PYTHONHASHSEED` values")
+    w("  produce byte-identical output. No headline number depended on it: the")
+    w("  composite in section 3c, the `all prose` rows and everything in")
+    w("  `reports/retrain.md` and `reports/au_eval.md` are unchanged, because")
+    w("  those operators take every eligible word and so never had a tie to")
+    w("  break.")
     w("- **Typosquats** as a *detector* question. The operators mutate message text;")
     w("  `urlfeat` already has lookalike-domain features and they are measured in")
     w("  `reports/retrain.md`.")
