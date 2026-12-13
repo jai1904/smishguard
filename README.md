@@ -312,6 +312,7 @@ scripts/
   audit_sender.py      -> reports/sender.md
   build_au_eval.py     -> reports/au_eval.md + data/eval/au_campaigns.json
   adversarial_harness.py -> reports/adversarial.md
+  diagnose_au_precision.py -> reports/au_precision.md
   coreml_smoke.py      -> models/smoke_minilm.mlpackage
 ```
 
@@ -415,8 +416,36 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       flips). Two review-caught construction bugs are written up in the
       report: DoorDash counted as Australian, and 7 campaigns scored on text
       naming no Australian institution at all
-- [ ] Australian benign data in *training*. 58 hand-checked messages is
-      enough to measure the failure, not to fix it
+- [ ] **Australian benign data in *training* — diagnosed, and blocked**
+      (`reports/au_precision.md`). Arm C flags 48.3% of the legitimate
+      Australian 58, and none of the three obvious explanations is the
+      reason. Not too little benign data: 4,196 real received SMS are in
+      the benign class, beside 3,617 UCI and 299 Mendeley legacy ham. Not
+      brand-naming: Fisher
+      p = 1.00. Not links: 678 held-out benign messages *with* links flag
+      at **1.6%**. A paired strip test on the 22 linked false positives
+      ranks the real causes — removing the Reply-STOP vocabulary clears
+      6/22, removing the link clears 15/22, but **appending seven
+      Indian-register tokens and removing nothing clears 22/22**, against
+      2/22 for length-matched random nouns. So the mechanism is missing
+      *acquittal*, not present incrimination: 12 of the 18 strongest
+      benign features in the held-out ham appear in **none** of the 22 —
+      `vi`, `airtel`, `jio`, `otp`, `hdfc bank`, and four variants of
+      `bit.ly`, which this model treats as a **benign** feature (-3.28)
+      because the legitimate senders it learned from route through it.
+      70.1% of those 4,196 come from TRAI-format Indian sender IDs, so the
+      model's idea of a real institution is an Indian one: naming seven
+      Australian institutions is worth -0.67 and clears 4/22, where seven
+      Indian ones are worth -22.01 and clear all 22. The Spam Act angle is
+      real but secondary — Australian commercial SMS carries opt-out
+      language 8.5× as often as the training ham (31.0% vs 3.7%) and UCI
+      spam fakes it constantly (11.5% of malicious vs 0.0% of ham), so
+      `stop` and `text` sit in the top ten features of 34,148 — but the
+      bigram that actually marks an unsubscribe facility ranks 144th, and
+      stripping all of it clears only 6. Blocked, not merely unfinished:
+      the fix needs Australian institutional SMS in training from a source
+      that is not one of the two held-out test sets, and `chat.db` is
+      deleted so the private corpus cannot be regenerated
 - [x] **Adversarial harness** (`reports/adversarial.md`,
       `src/smishguard/adversarial.py`, `src/smishguard/homoglyph.py`). Every
       operator is a mutation observed in the corpus, at the intensity observed
