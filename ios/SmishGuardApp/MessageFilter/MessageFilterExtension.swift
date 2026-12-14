@@ -69,6 +69,39 @@ final class MessageFilterExtension: ILMessageFilterExtension {
     /// memory limit, so the app's 51 ms is an indication and not this
     /// target's number.
     ///
+    /// MEMORY, app target, physical iPhone, 2026-12-14, Debug build, n=1
+    /// process: footprint 25.4 MB, peak 25.4 MB, **model +11.3 MB**, limit
+    /// 3072 MB, headroom 3047 MB.
+    ///
+    /// Three things follow, and the second is the one that matters.
+    ///
+    /// 1. The limit IS readable on iOS 27.2 via `task_info`, so the method
+    ///    works. 3072 MB is exactly 3 x 1024, a device-class app jetsam
+    ///    limit.
+    ///
+    /// 2. **The 2.07 MB JSON occupies 11.3 MB resident - 5.5x its file
+    ///    size.** Every memory argument in this repo, including the comment
+    ///    above, has quoted the file size as though it were the cost. It is
+    ///    not: the vocabulary parses into a 34,148-entry Swift dictionary
+    ///    with per-String heap allocations, which no file size predicts.
+    ///    Note this multiplier does NOT transfer to the transformer. Core ML
+    ///    memory-maps fp16 weights instead of parsing them into dictionaries,
+    ///    so 45.2 MB on disk will not become 250 MB resident - the direction
+    ///    and size of ITS expansion are unmeasured and must be measured, not
+    ///    scaled from this number.
+    ///
+    /// 3. Footprint equals peak to the decimal, so nothing allocated during
+    ///    the load has been returned. The 11.3 MB is therefore an upper bound
+    ///    that may still include JSON parse intermediates, not a settled
+    ///    steady state.
+    ///
+    /// What this does NOT answer: the extension's own limit, which is the
+    /// whole question. At 3072 MB the app target is useless as a proxy - a
+    /// 45 MB model fits it 60 times over - so "tighter than the app" remains
+    /// measured on one side only. The `mem` lines below report the same
+    /// fields from the same helper for this process, and need the system to
+    /// hand this extension a real message.
+    ///
     /// The verified-brand override (arm E) is NOT enabled: `predict` defaults
     /// to `.off` and nothing here asks for it. See `LinearModel
     /// .StructuralOverride` for why that is a decision and not an oversight.
