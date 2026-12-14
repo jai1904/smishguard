@@ -44,7 +44,16 @@ def fetch(url: str, dest: Path, timeout: int = 60) -> bytes:
 
 
 def get_uci() -> None:
-    """UCI SMS Spam Collection (2012). 5,574 UK/Singapore messages, ham + spam."""
+    """UCI SMS Spam Collection. 5,574 UK/Singapore messages, ham + spam.
+
+    Almeida, T. A. and Gomez Hidalgo, J. M., UCI Machine Learning Repository,
+    doi:10.24432/C5CC84. Licence CC BY 4.0, verified 2026-12-14 from the
+    dataset's landing page; the `/api/dataset?id=228` payload carries no
+    licence field, so the page is the authority for this one. UCI records it
+    collected 2011 (paper: Almeida, Gomez Hidalgo & Yamakami, ACM DocEng 2011)
+    and donated 2012-06-21, which is the year prose elsewhere in this repo
+    uses for it.
+    """
     print("[uci] SMS Spam Collection")
     out = RAW / "uci"
     blob = fetch(UCI_URL, out / "sms_spam_collection.zip")
@@ -58,16 +67,32 @@ def get_uci() -> None:
 
 
 def get_mendeley() -> None:
-    """Mendeley balanced spam/smishing set (2025). PARTLY LLM-GENERATED - see README."""
+    """Mendeley balanced spam/smishing set (2025). PARTLY LLM-GENERATED - see README.
+
+    Munoz, M. and Islam, M. (2025), "A Balanced Dataset for Spam and Smishing
+    Detection using Large Language Models (LLMs)", Mendeley Data V1,
+    doi:10.17632/vmg875v4xs.1. Licence CC BY 4.0, verified 2026-12-14 from
+    `data.mendeley.com/public-api/datasets/vmg875v4xs` -> data_licence.
+    Re-check with that URL rather than by eye; the landing page does not
+    render the licence where a reader expects it.
+
+    It is a DERIVATIVE: its own description cites Mishra, S. and Soni, D.
+    (2022), doi:10.17632/f45bkkt8pr.1 (also CC BY 4.0) as the LLM's training
+    data, and 46.4% of its unique texts are UCI verbatim. CC BY's third-party
+    content clause therefore applies and resolves only because every upstream
+    layer is CC BY 4.0 too. See README, "Data sources and licences".
+    """
     print("[mendeley] Balanced spam/smishing (10,191 rows)")
     out = RAW / "mendeley"
     fetch(MENDELEY_CSV, out / "Dataset_10191.csv")
 
 
 def get_ncsu() -> None:
-    """NC State SMS gateway phishing release. MIT licensed - the only corpus
-    here with unambiguous terms. Backs Nahapetyan et al., "On SMS Phishing
-    Tactics and Infrastructure", IEEE S&P 2024.
+    """NC State SMS gateway phishing release. MIT licensed, verified
+    2026-12-14 from the GitHub licence endpoint; as of that date every corpus
+    here has verified terms, this one MIT and the other three CC BY 4.0.
+    Backs Nahapetyan et al., "On SMS Phishing Tactics and Infrastructure",
+    IEEE S&P 2024.
 
     NOTE: the published CSV header names 6 columns but every row has 7 fields.
     Read it with an explicit schema or every column shifts. See

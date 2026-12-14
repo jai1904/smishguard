@@ -56,6 +56,16 @@ locale addresses that; adversarial paraphrase training does not.
 
 ## Sample of missed messages
 
+The 12 messages below are reproduced verbatim (truncated to 108
+characters) from Munoz, M. and Islam, M. (2025), *A Balanced Dataset for
+Spam and Smishing Detection using Large Language Models*, Mendeley Data
+V1, `doi:10.17632/vmg875v4xs.1`, licensed **CC BY 4.0**
+(<http://creativecommons.org/licenses/by/4.0>). Changes: deduplicated,
+filtered to rows with no UCI near-neighbour, tagged, and truncated. The
+authors do not endorse this project or its conclusions. Two of the
+messages contain a fraudster's callback number as published; they are
+scam contact details from a public research corpus, not victim data.
+
 ```
 [              neither] Now GET RID OF -Cockroach -Termite -Bedbug -Rats -Any Pest 4Best DEALS in PestControlServices/ Chemical/Herb
 [              neither] Dear Sir Your Bank card has been blocked because you did not updated yet, If you want to update your ATM car

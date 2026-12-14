@@ -274,9 +274,43 @@ detection. Calling it the latter would overstate it. Missing:
 Sources checked and *not* auto-fetchable as of 2026-12-12: `smishtank.com/dataset`
 → HTTP 404, and the IMC 2025 "Fishing for Smishing" repo → 404/private. Mirrors
 of both sit in `github.com/MarazMia/SMISH_DT`, which carries **no licence** and
-republishes other people's data; deliberately not used. The Mendeley licence
-has not been verified — check the landing page before reuse. The NC State
-corpus added on 2026-12-12 is **MIT**, the only unambiguous terms here.
+republishes other people's data; deliberately not used.
+
+### Data sources and licences
+
+Verified on 2026-12-14 against each publisher's own metadata — Mendeley's
+public API, UCI's dataset record, GitHub's licence endpoint — rather than
+inferred from how a landing page looks:
+
+| corpus | creators | identifier | licence |
+|---|---|---|---|
+| UCI SMS Spam Collection (collected 2011, donated 2012) | Tiago A. Almeida, José María Gómez Hidalgo | `10.24432/C5CC84` | **CC BY 4.0** |
+| SMS Phishing Dataset (2022) | Sandhya Mishra, Devpriya Soni | `10.17632/f45bkkt8pr.1` | **CC BY 4.0** |
+| Balanced spam/smishing dataset (2025) | Miriam Munoz, Muhammad Islam (George Washington University) | `10.17632/vmg875v4xs.1` | **CC BY 4.0** |
+| NC State smishing corpus (2022–23) | Nahapetyan et al., `wspr-ncsu/sms-phishing` | IEEE S&P 2024 | **MIT** |
+
+All four permit redistribution with attribution, which settles the question
+this section used to leave open: `reports/transfer_misses.md` reproduces 12
+Mendeley messages verbatim, and that is within CC BY 4.0. **Changes were
+made** — every corpus is deduplicated, re-labelled, subsetted or perturbed by
+`src/smishguard/data.py` and `src/smishguard/adversarial.py`; nothing here is
+a publisher's file as published, and nothing in this repo is endorsed by any
+of them.
+
+The 2025 Mendeley set is a *derivative*, which is why three rows appear above
+for one download. Its own description names Mishra & Soni as the LLM's
+training data, and this project's audit found 46.4% of its unique texts are
+UCI verbatim (`reports/source_audit.md`). CC BY 4.0 warns that "further
+permission may be required for any content within the dataset that is
+identified as belonging to a third party" — a clause aimed squarely at a case
+like this one. It resolves only because every upstream layer is also CC BY
+4.0. Had UCI been restrictive, the 2025 licence alone could not have cured it.
+
+One thing the licence does not settle: two of those 12 reproduced messages
+carry phone numbers — a fraudster's callback number in each, as published.
+CC BY is a copyright licence, not a privacy clearance. They are scammer
+contact details from a public research corpus rather than victim data, and
+masking the digits would cost the analysis nothing.
 
 One body of third-party data *is* redistributed, deliberately: the Mozilla
 Public Suffix List, **MPL-2.0**, compiled into
@@ -326,8 +360,11 @@ scripts/
                           + artifacts/parity_hosts.json, parity_urlfeat.json
 ```
 
-Raw data is gitignored: licences may forbid redistribution, so the repo ships
-the download script rather than the corpora.
+Raw data is gitignored. Not because the licences forbid redistribution —
+all four permit it, see *Data sources and licences* — but because the repo
+has no reason to carry 10,191 rows it did not collect, and because the
+personal corpus beside them must never be committed. The download script
+ships instead of the corpora.
 
 ## Reproducing
 

@@ -130,8 +130,18 @@ def main() -> int:
     w("locale addresses that; adversarial paraphrase training does not.\n")
 
     w("## Sample of missed messages\n")
+    n_shown = 12
+    w(f"The {n_shown} messages below are reproduced verbatim (truncated to 108")
+    w("characters) from Munoz, M. and Islam, M. (2025), *A Balanced Dataset for")
+    w("Spam and Smishing Detection using Large Language Models*, Mendeley Data")
+    w("V1, `doi:10.17632/vmg875v4xs.1`, licensed **CC BY 4.0**")
+    w("(<http://creativecommons.org/licenses/by/4.0>). Changes: deduplicated,")
+    w("filtered to rows with no UCI near-neighbour, tagged, and truncated. The")
+    w("authors do not endorse this project or its conclusions. Two of the")
+    w("messages contain a fraudster's callback number as published; they are")
+    w("scam contact details from a public research corpus, not victim data.\n")
     w("```")
-    for _, r in miss.head(12).iterrows():
+    for _, r in miss.head(n_shown).iterrows():
         w(f"[{r.tag:>21}] {r.text[:108]}")
     w("```")
     w("")

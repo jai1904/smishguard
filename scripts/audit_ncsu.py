@@ -72,7 +72,8 @@ def main() -> int:
     w("| | |")
     w("|---|---|")
     w("| source | `github.com/wspr-ncsu/sms-phishing` |")
-    w("| licence | **MIT** — the only unambiguously licensed corpus in this project |")
+    w("| licence | **MIT** — permissive, and since 2026-12-14 no longer the only "
+      "verified licence here: UCI and both Mendeley sets are CC BY 4.0 |")
     w("| paper | Nahapetyan et al., *On SMS Phishing Tactics and Infrastructure*, IEEE S&P 2024 |")
     w("| collection | live SMS gateways, labelled by VirusTotal and APWG |")
     w(f"| sha256 | `{sha[:16]}…` |")
