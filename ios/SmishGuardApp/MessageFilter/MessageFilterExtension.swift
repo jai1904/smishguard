@@ -123,7 +123,7 @@ final class MessageFilterExtension: ILMessageFilterExtension {
                 let d = Int64(bitPattern: a.physFootprint) - Int64(bitPattern: b.physFootprint)
                 return String(format: "%+.2fMB", MemoryFootprint.mb(d))
             }()
-            log.info("""
+            log.notice("""
             model loaded in \(ms, format: .fixed(precision: 1), privacy: .public) ms \
             features=\(model.featureCount, privacy: .public) \
             url_block=\(model.usesURLFeatures, privacy: .public) \
@@ -156,10 +156,33 @@ final class MessageFilterExtension: ILMessageFilterExtension {
     /// interpolated strings by default and it would otherwise print
     /// `<private>`; it is one of two fixed literals.
     ///
-    /// Reading it from a physical iPhone: Console.app, pick the phone in the
-    /// sidebar, Action -> Include Info Messages (these are `.info`, hidden
-    /// otherwise), then filter the subsystem to com.smishguard.filter. `log
-    /// stream` on the Mac shows the Mac's log, not the phone's.
+    /// These are `.notice`, not `.info`, and that is a measurement decision
+    /// rather than a style one. An `.info` line never reaches disk: it lives
+    /// in a ring buffer, so reading it requires something to be watching at
+    /// the instant the message arrives. This extension cannot be driven by
+    /// hand - iOS invokes it when an SMS from an unknown sender happens to
+    /// land - so an `.info` line is a number that is only readable by luck.
+    /// `.notice` is persisted, which makes these retrievable afterwards. The
+    /// first attempt to measure this extension failed on exactly that point.
+    ///
+    /// What persisting them discloses, since the privacy claim is the reason
+    /// to think about it at all: a probability, an action, a two-letter
+    /// country code, two durations and some byte totals. No message text, no
+    /// host, nothing from which text could be reconstructed. The claim this
+    /// project makes is that scored TEXT never reaches a persistent store,
+    /// and that is unaffected.
+    ///
+    /// Reading them from a physical iPhone, two routes:
+    ///   - live: Console.app (/System/Applications/Utilities), pick the phone
+    ///     in the sidebar, filter the subsystem to com.smishguard.filter.
+    ///     Info Messages no longer need enabling now these are `.notice`.
+    ///   - after the fact: `sudo log collect --device-udid <udid> --last 1h
+    ///     --output phone.logarchive`, then `log show phone.logarchive
+    ///     --predicate 'subsystem == "com.smishguard.filter"'`. Needs root;
+    ///     without it the collect fails with "Must be root to collect logs
+    ///     from attached device".
+    ///
+    /// `log stream` on the Mac shows the Mac's log, not the phone's.
     private static func msSince(_ start: UInt64) -> Double {
         Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
     }
@@ -246,7 +269,7 @@ extension MessageFilterExtension: ILMessageFilterQueryHandling {
         let memAfter = MemoryFootprint.current()
 
         // Log the score but never the message body.
-        Self.log.info("""
+        Self.log.notice("""
         scored p=\(prediction.probability, format: .fixed(precision: 3)) \
         action=\(response.action == .junk ? "junk" : "none", privacy: .public) \
         country=\(queryRequest.receiverISOCountryCode ?? "??", privacy: .public) \
@@ -260,7 +283,7 @@ extension MessageFilterExtension: ILMessageFilterQueryHandling {
         // `entry` is the floor before this handler allocated anything; on
         // call=1 the difference between the two spans the whole model load.
         // Counts and byte totals only - nothing here is derived from the body.
-        Self.log.info("""
+        Self.log.notice("""
         mem call=\(call, privacy: .public) \
         entry=[\(memEntry?.logLine ?? "unreadable", privacy: .public)] \
         after=[\(memAfter?.logLine ?? "unreadable", privacy: .public)]
