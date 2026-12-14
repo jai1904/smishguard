@@ -687,7 +687,30 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
 - [ ] Paraphrase robustness, which this harness leaves out: the only
       paraphrase evidence available is Mendeley's thesaurus augmentation,
       which is how that dataset was built rather than how attackers behave
-- [ ] Transformer fine-tune, compared on F1 / latency / size
+- [x] **Transformer fine-tune, compared on the same split and the same
+      operators — it is better at the parts that already worked and no better
+      at the two that decide what ships** (`reports/transformer.md`). MiniLM-L6
+      fine-tuned on arm F's exact training split, asserted rather than assumed:
+      the script refits arm F and aborts unless it reproduces its published row
+      to three decimals. Hypotheses and configuration were committed in
+      `a167317`, before any number existed. **It wins where it does not matter**
+      — corpus holdout F1 0.968–0.981 against 0.942, NC State recall
+      98.3–98.6% against 97.5% — and the corpus gain is not memorisation, since
+      0 of 1,861 holdout rows sit above 0.8 char-n-gram cosine to training.
+      **It does not fix the Australian false positives**, which was the one
+      axis English pretraining could plausibly have moved: 34.5–39.7% against
+      arm F's 34.5%, two seeds worse and none better, paired p = 0.55 / 0.55 /
+      1. So `au_precision.md`'s provenance diagnosis survives a 22.7M-parameter
+      attempt to refute it. **And it is less robust than arm F under the attack
+      arm F exists for**: 86.2–88.5% under the `.co` composite against 90.0%,
+      all three seeds below, which is evidence that the robustness comes from
+      parsing the host structurally rather than from model class. Held-out AU
+      phishing hits 100% on two seeds and that is **not** the headline — arm F
+      already catches 182/184, so the most anything can gain is 2 campaigns at
+      p = 0.5, exactly as the pre-registered hypothesis said. Cost: **45.2 MB
+      against 2.07 MB**, 22×, in an extension process whose memory headroom is
+      unmeasured. Three seeds, all reported; AU-58 alone spans 5 points across
+      them, so one seed would have been luck either way
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 4.44e-16)
 - [x] `ILMessageFilterExtension` handler written and typechecked against the iOS 27.2 SDK
 - [x] Xcode app + extension targets, signed with a free Personal Team and running on a physical iPhone (iOS 27.2.1)
