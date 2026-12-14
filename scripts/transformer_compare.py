@@ -62,8 +62,37 @@ What this script does NOT do, deliberately:
     Debug build, and building a better one measures app overhead rather than
     detection quality. Size and latency are cited from the day-1 Core ML
     smoke test and labelled as the Mac figures they are.
-  - No transformer-plus-URL-features hybrid. That is a different arm and a
-    different decision.
+  - (Superseded 2026-12-14.) The hybrid IS now built, as `--hybrid`, because
+    hypothesis 3 implied it is where the gains would be. Its own hypotheses,
+    also fixed before it was run:
+
+      H4. The `.co` composite is where a hybrid should show up at all. Arm F
+          holds 90.0% and the text-only transformer 86.2-88.5%. If the 12
+          structural features are what carries that robustness, the hybrid
+          should reach arm F's level; if it does not, the features need the
+          linear model's inductive bias and not merely the information.
+
+      H5. The AU-58 false-positive rate is the only axis where a hybrid could
+          produce a *new* win rather than recovering arm F's. The features
+          took arm C from 48.3% to 34.5%, so landing near 34.5% is the
+          expected outcome and beating it is the interesting one.
+
+      DECISION RULE, STATED IN ADVANCE: AU-58 false positives span 5.2 points
+      across the text-only transformer's three seeds (34.5% to 39.7%, i.e.
+      20 to 23 of 58). A hybrid-vs-arm-F difference smaller than that, across
+      three seeds, is NOT interpretable and will not be called a result. And
+      a win still has to clear the 22x artifact size, which no accuracy
+      number addresses.
+
+    Fusion design, so a null result cannot be blamed on it: the 12 features
+    are concatenated RAW to the mean-pooled embedding and read by the linear
+    head - late fusion, the direct analogue of arm F's `FeatureUnion`. They
+    are not standardised, because arm F does not standardise them either: its
+    tfidf block is L2-normalised to entries around 0.1-0.3 while its url
+    block is raw counts up to about 5, so arm F already runs with the url
+    block at the larger magnitude and that is the contract being mirrored.
+    Dropout applies to the embedding half only; dropping `brand_verified` at
+    random is not a regularisation anyone chose.
   - No fine-tuned weights written to disk. They stay in memory. A fine-tune
     memorises training text more readily than a TF-IDF vocabulary does, and
     the training split contains the private corpus.
@@ -161,6 +190,38 @@ class MeanPooledClassifier(nn.Module):
         return self.classifier(self.dropout(pooled))
 
 
+class HybridClassifier(nn.Module):
+    """MiniLM mean-pooled, with arm F's 12 structural URL features concatenated
+    raw and read by the same linear head.
+
+    Late fusion at the head is the direct analogue of arm F's `FeatureUnion`:
+    the url block never passes through the encoder, so the comparison isolates
+    "does the transformer have the information" from "does it have the right
+    inductive bias for it".
+    """
+
+    def __init__(self, encoder, hidden: int, n_url: int, dropout: float = 0.1):
+        super().__init__()
+        self.encoder = encoder
+        self.dropout = nn.Dropout(dropout)
+        self.classifier = nn.Linear(hidden + n_url, 2)
+
+    def forward(self, input_ids, attention_mask, url_features, token_type_ids=None):
+        kw = {} if token_type_ids is None else {"token_type_ids": token_type_ids}
+        h = self.encoder(input_ids=input_ids,
+                         attention_mask=attention_mask, **kw).last_hidden_state
+        m = attention_mask.unsqueeze(-1).to(h.dtype)
+        pooled = (h * m).sum(1) / m.sum(1).clamp(min=1e-9)
+        # Dropout on the embedding half only.
+        return self.classifier(torch.cat([self.dropout(pooled), url_features], dim=-1))
+
+
+def url_matrix(texts: list[str]) -> np.ndarray:
+    """Arm F's 12 features - `URL_RE_ANY_TLD`, the parser the phone runs."""
+    from smishguard.urlfeat import matrix
+    return np.asarray(matrix(list(texts), any_tld=True), dtype=np.float32)
+
+
 def device() -> torch.device:
     if torch.backends.mps.is_available():
         return torch.device("mps")
@@ -173,23 +234,34 @@ def encode(tok, texts: list[str]):
 
 
 @torch.no_grad()
-def predict_proba(model, tok, texts: list[str], dev, batch: int = 64) -> np.ndarray:
+def predict_proba(model, tok, texts: list[str], dev, batch: int = 64,
+                  url: np.ndarray | None = None) -> np.ndarray:
     model.eval()
     out = []
     for i in range(0, len(texts), batch):
         enc = encode(tok, texts[i:i + batch]).to(dev)
+        if url is not None:
+            enc["url_features"] = torch.tensor(url[i:i + batch], device=dev)
         logits = model(**enc)
         out.append(torch.softmax(logits.float(), dim=-1)[:, 1].cpu().numpy())
     return np.concatenate(out) if out else np.zeros(0)
 
 
-def train_one(seed: int, tr_texts, tr_y, va_texts, va_y, tok, dev, log):
-    """Fine-tune one seed. Returns the model at its best validation epoch."""
+def train_one(seed: int, tr_texts, tr_y, va_texts, va_y, tok, dev, log,
+              tr_url=None, va_url=None):
+    """Fine-tune one seed. Returns the model at its best validation epoch.
+
+    Passing `tr_url`/`va_url` trains the hybrid: identical schedule, loss,
+    seeds and epoch selection, with arm F's 12 features concatenated at the
+    head. Everything that could otherwise explain a difference is shared.
+    """
     from transformers import AutoModel
     torch.manual_seed(seed)
     np.random.seed(seed)
     enc = AutoModel.from_pretrained(MODEL_ID)
-    model = MeanPooledClassifier(enc, enc.config.hidden_size).to(dev)
+    hybrid = tr_url is not None
+    model = (HybridClassifier(enc, enc.config.hidden_size, tr_url.shape[1])
+             if hybrid else MeanPooledClassifier(enc, enc.config.hidden_size)).to(dev)
 
     # sklearn's class_weight="balanced": n / (n_classes * count)
     counts = np.bincount(tr_y, minlength=2).astype(float)
@@ -211,6 +283,8 @@ def train_one(seed: int, tr_texts, tr_y, va_texts, va_y, tok, dev, log):
         for i in range(0, len(order), BATCH):
             idx = order[i:i + BATCH]
             batch = encode(tok, [tr_texts[j] for j in idx]).to(dev)
+            if hybrid:
+                batch["url_features"] = torch.tensor(tr_url[idx], device=dev)
             y = torch.tensor(tr_y[idx], dtype=torch.long, device=dev)
             opt.zero_grad()
             loss = loss_fn(model(**batch), y)
@@ -226,6 +300,8 @@ def train_one(seed: int, tr_texts, tr_y, va_texts, va_y, tok, dev, log):
         with torch.no_grad():
             for i in range(0, len(va_texts), 64):
                 batch = encode(tok, va_texts[i:i + 64]).to(dev)
+                if hybrid:
+                    batch["url_features"] = torch.tensor(va_url[i:i + 64], device=dev)
                 y = torch.tensor(va_y[i:i + 64], dtype=torch.long, device=dev)
                 vl += float(loss_fn(model(**batch), y)) * len(y)
         vl /= max(len(va_texts), 1)
@@ -351,11 +427,26 @@ def main() -> int:
     for op_name, op in OPERATORS.items():
         need[f"adv::{op_name}"] = [op(t) for t in adv_texts]
 
+    hybrid = "--hybrid" in sys.argv[1:]
+    if hybrid:
+        # Arm F's parser, because that is the one the phone runs.
+        log("hybrid: arm F's 12 structural features concatenated RAW to the "
+            "mean-pooled embedding and read by the linear head (late fusion, "
+            "the analogue of FeatureUnion); dropout on the embedding half only")
+        tr_url = url_matrix(tr_texts)
+        va_url = url_matrix(va_texts)
+        need_url = {k: url_matrix(v) for k, v in need.items()}
+    else:
+        tr_url = va_url = None
+        need_url = {k: None for k in need}
+
     runs = []
     for seed in SEEDS:
         print(f"  seed {seed}...")
-        model, best_epoch = train_one(seed, tr_texts, tr_y, va_texts, va_y, tok, dev, log)
-        probs = {k: predict_proba(model, tok, v, dev).tolist() for k, v in need.items()}
+        model, best_epoch = train_one(seed, tr_texts, tr_y, va_texts, va_y, tok,
+                                      dev, log, tr_url=tr_url, va_url=va_url)
+        probs = {k: predict_proba(model, tok, v, dev, url=need_url[k]).tolist()
+                 for k, v in need.items()}
         runs.append({"seed": seed, "best_epoch": best_epoch, "probs": probs})
         del model
         if dev.type == "mps":
@@ -366,15 +457,20 @@ def main() -> int:
     for name, pipe in (("C", armC), ("F", armF)):
         lin[name] = {k: pipe.predict_proba(v)[:, 1].tolist() for k, v in need.items()}
 
+    # Merge rather than overwrite: the text-only arm and the hybrid are
+    # trained in separate invocations and the report shows both.
+    prev = json.loads(CACHE.read_text()) if CACHE.exists() else {}
     CACHE.parent.mkdir(exist_ok=True)
     CACHE.write_text(json.dumps({
+        **prev,
         "model_id": MODEL_ID, "max_len": MAX_LEN, "lr": LR, "batch": BATCH,
         "seeds": SEEDS, "threshold": THR,
-        "runs": runs, "linear": lin,
+        ("runs_hybrid" if hybrid else "runs"): runs, "linear": lin,
         "counts": {k: len(v) for k, v in need.items()},
         "y_corpus": (c_te["label"] == POS).astype(int).tolist(),
         "val_rows": int(is_val.sum()), "val_groups": int(n_val),
-        "wall_min": round((time.time() - t_start) / 60, 1),
+        ("wall_min_hybrid" if hybrid else "wall_min"):
+            round((time.time() - t_start) / 60, 1),
     }))
     log(f"cached per-item probabilities -> {CACHE.relative_to(ROOT)}")
     log(f"total wall clock {(time.time() - t_start)/60:.1f} min")
