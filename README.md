@@ -710,7 +710,23 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       p = 0.5, exactly as the pre-registered hypothesis said. Cost: **45.2 MB
       against 2.07 MB**, 22×, in an extension process whose memory headroom is
       unmeasured. Three seeds, all reported; AU-58 alone spans 5 points across
-      them, so one seed would have been luck either way
+      them, so one seed would have been luck either way. **And the hybrid —
+      the transformer given arm F's own 12 features, concatenated raw and read
+      by the same linear head — does not close the gap.** Under the `.co`
+      composite it spans 83.5–91.0% against arm F's 90.0%, a *wider* spread
+      than the text-only model's, with one seed significantly worse than arm F.
+      Same-seed against the text-only transformer, the identical information
+      fused identically is significantly **better** on two seeds (p = 7e-05,
+      0.001) and significantly **worse** on the third (p = 2e-11). Australian
+      false positives move 1.7–3.4 points the wrong way, which the
+      pre-registered decision rule declares uninterpretable at this seed
+      variance. One lead worth noting: held-out benign false positives reach
+      0.9–1.6% against arm F's 2.0%, the best of any arm, though only one seed
+      of three reaches significance. The mechanism I first proposed — that the
+      transformer memorises through its text pathway so nothing forces it to
+      use the features — was tested and **refuted**: arm F also fits its own
+      training set at 99.86%, and zeroing its 12 URL weights only drops that to
+      98.96%, so neither model needs the URL block to fit training data
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 4.44e-16)
 - [x] `ILMessageFilterExtension` handler written and typechecked against the iOS 27.2 SDK
 - [x] Xcode app + extension targets, signed with a free Personal Team and running on a physical iPhone (iOS 27.2.1)
