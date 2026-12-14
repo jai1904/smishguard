@@ -33,6 +33,18 @@ struct ContentView: View {
     @State private var firstScoreMS: Double?
     @State private var lastScoreMS: Double?
 
+    // Memory, for the one open question that could actually block a
+    // transformer: how much headroom the extension process has. The repo has
+    // claimed since the first commit that the extension's limit is tighter
+    // than the app's and has never measured either. These rows measure the
+    // app's side; the extension logs the same fields from the same helper, so
+    // the two LIMITS are comparable. The two footprints are not - this
+    // process carries SwiftUI and the extension does not - so only the limits
+    // should ever be quoted side by side.
+    @State private var memBefore: MemoryFootprint?
+    @State private var memAfterLoad: MemoryFootprint?
+    @State private var memAfterCold: MemoryFootprint?
+
     /// Scoring used to be a computed property, which recomputed on every
     /// keystroke and could not record how long it took. It is now explicit, so
     /// the cost is both bounded and visible.
@@ -145,6 +157,36 @@ struct ContentView: View {
                             LabeledContent("Latest score",
                                            value: String(format: "%.1f ms", lastScoreMS))
                         }
+                        if let after = memAfterCold {
+                            LabeledContent("Footprint now",
+                                           value: String(format: "%.1f MB",
+                                                         MemoryFootprint.mb(after.physFootprint)))
+                            LabeledContent("Peak footprint",
+                                           value: String(format: "%.1f MB",
+                                                         MemoryFootprint.mb(after.peak)))
+                            if let before = memBefore, let loaded = memAfterLoad {
+                                // Signed, because the allocator can return
+                                // pages between the two reads and a negative
+                                // delta is a real reading, not an error.
+                                let d = Int64(bitPattern: loaded.physFootprint)
+                                    - Int64(bitPattern: before.physFootprint)
+                                LabeledContent("Model costs",
+                                               value: String(format: "%+.1f MB",
+                                                             MemoryFootprint.mb(d)))
+                            }
+                            // The row this whole exercise exists for. Printed
+                            // as "unknown" rather than guessed when the
+                            // kernel reports no limit for this process.
+                            LabeledContent("Process limit",
+                                           value: after.limit.map {
+                                               String(format: "%.0f MB", MemoryFootprint.mb($0))
+                                           } ?? "not reported")
+                            if let head = after.headroomFromPeak {
+                                LabeledContent("Headroom from peak",
+                                               value: String(format: "%.0f MB",
+                                                             MemoryFootprint.mb(head)))
+                            }
+                        }
                     } footer: {
                         Text(model.usesURLFeatures
                              ? "No message text leaves this phone. The extension does not use network deferral. The cold score pays for parsing 7,315 public-suffix rules and compiling 66 brand regexes; both are lazy, so only a message containing a link pays it."
@@ -163,15 +205,22 @@ struct ContentView: View {
             loadError = "model.json is not in the app bundle. Add artifacts/model.json to the SmishGuardApp target."
             return
         }
+        // Read before the load, so the model's cost is a delta rather than a
+        // figure that silently includes SwiftUI's own startup.
+        memBefore = MemoryFootprint.current()
         let t = DispatchTime.now().uptimeNanoseconds
         do {
             let loaded = try LinearModel(contentsOf: url)
             loadMS = Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
+            memAfterLoad = MemoryFootprint.current()
             // A fixed string, not user text, scored once to pay for both lazy
             // tables and record what that costs.
             let cold = DispatchTime.now().uptimeNanoseconds
             _ = loaded.predict("verify at https://example-bank.id-check.com/a")
             coldScoreMS = Double(DispatchTime.now().uptimeNanoseconds - cold) / 1e6
+            // After the cold score, because the suffix and brand tables are
+            // lazy: a reading taken before it would miss both.
+            memAfterCold = MemoryFootprint.current()
             model = loaded
         }
         catch { loadError = String(describing: error) }

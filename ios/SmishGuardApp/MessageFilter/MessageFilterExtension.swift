@@ -77,14 +77,26 @@ final class MessageFilterExtension: ILMessageFilterExtension {
             log.error("model.json missing from extension bundle")
             return nil
         }
+        let memBefore = MemoryFootprint.current()
         let t0 = DispatchTime.now().uptimeNanoseconds
         do {
             let model = try LinearModel(contentsOf: url)
+            let ms = msSince(t0)
+            let memAfter = MemoryFootprint.current()
+            // Signed delta: the allocator can hand pages back between the two
+            // reads, so a negative value is a real reading and not an error.
+            let delta: String = {
+                guard let b = memBefore, let a = memAfter else { return "unreadable" }
+                let d = Int64(bitPattern: a.physFootprint) - Int64(bitPattern: b.physFootprint)
+                return String(format: "%+.2fMB", MemoryFootprint.mb(d))
+            }()
             log.info("""
-            model loaded in \(msSince(t0), format: .fixed(precision: 1), privacy: .public) ms \
+            model loaded in \(ms, format: .fixed(precision: 1), privacy: .public) ms \
             features=\(model.featureCount, privacy: .public) \
             url_block=\(model.usesURLFeatures, privacy: .public) \
-            arm=\(model.armDescription, privacy: .public)
+            arm=\(model.armDescription, privacy: .public) \
+            mem_delta=\(delta, privacy: .public) \
+            mem_after=[\(memAfter?.logLine ?? "unreadable", privacy: .public)]
             """)
             return model
         }
@@ -166,6 +178,14 @@ extension MessageFilterExtension: ILMessageFilterQueryHandling {
         // Before the guard: `Self.model` is lazy, so the JSON load is paid
         // inside whichever query arrives first and belongs in that query's
         // wall time.
+        // Read BEFORE `t0`, deliberately. This is the memory floor for the
+        // process, and on a fresh one it is taken before the lazy
+        // `Self.model` load in the guard below. Putting it ahead of the clock
+        // keeps `handle_ms` meaning exactly what it meant when the numbers
+        // already in this file were recorded; a snapshot inside the timed
+        // region would silently inflate it.
+        let memEntry = MemoryFootprint.current()
+
         let t0 = DispatchTime.now().uptimeNanoseconds
         let response = ILMessageFilterQueryResponse()
 
@@ -187,6 +207,11 @@ extension MessageFilterExtension: ILMessageFilterQueryHandling {
         let call = Self.callCount
         Self.callLock.unlock()
 
+        // Computed before the memory reads so the cost of those reads is not
+        // charged to it.
+        let handleMS = Self.msSince(t0)
+        let memAfter = MemoryFootprint.current()
+
         // Log the score but never the message body.
         Self.log.info("""
         scored p=\(prediction.probability, format: .fixed(precision: 3)) \
@@ -194,7 +219,18 @@ extension MessageFilterExtension: ILMessageFilterQueryHandling {
         country=\(queryRequest.receiverISOCountryCode ?? "??", privacy: .public) \
         call=\(call, privacy: .public) \
         score_ms=\(scoreMS, format: .fixed(precision: 1), privacy: .public) \
-        handle_ms=\(Self.msSince(t0), format: .fixed(precision: 1), privacy: .public)
+        handle_ms=\(handleMS, format: .fixed(precision: 1), privacy: .public)
+        """)
+
+        // Memory on its own line, so a grep for `mem` gets only these and the
+        // score line keeps the shape the recorded numbers were read from.
+        // `entry` is the floor before this handler allocated anything; on
+        // call=1 the difference between the two spans the whole model load.
+        // Counts and byte totals only - nothing here is derived from the body.
+        Self.log.info("""
+        mem call=\(call, privacy: .public) \
+        entry=[\(memEntry?.logLine ?? "unreadable", privacy: .public)] \
+        after=[\(memAfter?.logLine ?? "unreadable", privacy: .public)]
         """)
 
         completion(response)
