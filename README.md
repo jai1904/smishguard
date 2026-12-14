@@ -457,7 +457,7 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       to CommBank is not a thing you can count dots to answer, and the
       extension never goes to the network. The list is now compiled in
       (MPL-2.0, 7,315 rules including 444 punycode forms the Python side gets
-      for free from IDNA decoding), with parity asserted over **42,462
+      for free from IDNA decoding), with parity asserted over **42,474
       rows**: the public corpus, every NC State campaign representative under
       all nine adversarial operators, and zero-width/combining/Cyrillic edge
       cases — **0 host mismatches, 0 feature-vector mismatches**. Two of
@@ -569,17 +569,27 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       Australian set, and the measured prevalence outside that set is **0 of
       3,145 non-Australian campaigns** (1 of the 184 held out) because it
       needs a brand's genuine domain sitting in the path. The tests for it use
-      invented hostnames. It is not yet deployed: the phone still runs arm D.
-      `URL_RE_ANY_TLD` is now ported to Swift and asserted at parity over
-      42,474 fixture rows, so what is left is a model export, a latency
-      re-measurement on device — every `$4.87` and `e.g.` now reaches the
-      suffix list — and a rebuild. **Arm D still ships**: arm C is not an alternative at
-      48.3% Australian false positives, and the corpus-era artifact the phone
-      ran before arm D is at 82.8%. One caveat the report states and this entry
-      should not bury: arm D is 3.1 points under that artifact on the `.co`
-      composite, but at **p = 0.058** — the significant comparison is the
-      reversal against arm C (p = 3e-11), not a regression against the
-      corpus-era artifact
+      invented hostnames. **Arm F now ships**, replacing arm D on
+      2026-12-14. The reason is the spread, not the Australian recall: arm D
+      swings 11.7 points on which TLD the attacker registers and arm F swings
+      0.2, holding 96.2% under both `.ru` and `.co` where arm D holds 96.1%
+      and 91.0%. The Australian gain (96.2% → 98.9%) is *not* the argument —
+      7 campaigns discordant at **p = 0.125**, which is not separable from
+      chance. What justifies the preference is the paired test under the
+      attack itself: 105 campaigns discordant, 99 caught only by F, **p =
+      8e-23**. Arm C was never the alternative at 48.3% Australian false
+      positives, and arm F holds those at arm D's 34.5%.
+      Deploying it needed a Swift change, not a file swap: arm D and arm F are
+      indistinguishable from the model file alone — same `format_version`, same
+      12 feature names, same 34,148-token vocabulary — so the export now
+      records `url_parser` and `LinearModel` refuses a value it cannot parse
+      for. A control test flips that one field on arm F's real export and
+      confirms the hybrid is caught: max |Δp| **0.816** and 24 flipped
+      verdicts, against 6.7e-16 and 0 when the field is right. On device:
+      `12 (arm F)`, 43 ms load, 6 ms cold score — indistinguishable from arm
+      D's 44 and 7 — and all five probes match the Mac to three decimals,
+      including `ato-gov.pay-now.co` at **0.992** where arm D scored it 0.215
+      and allowed it through
 - [ ] **Australian benign data in *training* — diagnosed; slow, not blocked**
       (`reports/au_precision.md`). Arm C flags 48.3% of the legitimate
       Australian 58, and none of the three obvious explanations is the

@@ -57,8 +57,9 @@ def _url_block_any_tld(texts):
 def build_with_url_features(*, any_tld: bool = False) -> Pipeline:
     """The same text model plus structural URL features.
 
-    `any_tld=False` is arm D, the configuration deployed on the phone since
-    2026-12-14, whose Swift port is asserted at parity over 42,462 rows.
+    `any_tld=False` is arm D, deployed on the phone from 2026-12-14 until arm
+    F replaced it the same day. Its Swift port is asserted at parity over
+    42,474 fixture rows and it remains the rollback.
 
     `any_tld=True` is arm F. It computes the identical 12 features over
     `urlfeat.URL_RE_ANY_TLD`, which parses a scheme-less host whatever its

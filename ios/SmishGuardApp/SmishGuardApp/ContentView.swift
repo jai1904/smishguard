@@ -240,6 +240,15 @@ private enum Samples {
          "Your Commonwealth Bank NetCode is 442891. Never share this code."),
         ("Benign appointment",
          "Your appointment at Newtown Medical is confirmed for Tue 3:15pm. Reschedule: nmc.com.au/booking"),
+        // The arm the phone runs exists for this one. The host carries no
+        // `https://` and sits on `.co`, which `data._BARE_TLDS` omits because
+        // two-letter TLDs collide with English after a missing space. Arm D
+        // therefore extracts no host at all and reads all 12 structural
+        // features as their benign zero, scoring it 0.215 - under the
+        // threshold. Arm F parses the host and scores it 0.992. Verified on
+        // device 2026-12-14; the same text on `.com` scores 0.997 either way.
+        ("ATO scam, the .co bypass",
+         "ATO: You have an outstanding infringement notice. Failure to pay may result in court action. ato-gov.pay-now.co"),
     ]
 }
 

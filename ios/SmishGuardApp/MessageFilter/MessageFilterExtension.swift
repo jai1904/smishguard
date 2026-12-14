@@ -42,7 +42,15 @@ final class MessageFilterExtension: ILMessageFilterExtension {
     /// Xcode Run build is Debug unless the scheme says otherwise, so treat
     /// those as upper bounds. Steady state after that is 1.8-2 ms a message,
     /// so the lazy tables are paid once and the per-message cost is the dot
-    /// product, as intended. This extension logs its own equivalents and
+    /// product, as intended.
+    ///
+    /// Arm F, the same day, on the same device: 43 ms load and 6 ms cold
+    /// score. The concern was that arm F reaches the suffix list for every
+    /// dotted token - `$4.87`, `e.g.`, `1.2.3` - where arm D rejected them on
+    /// a TLD list first, and at the first call that costs nothing measurable.
+    /// A steady-state score came back at 0.7 ms, but NOT against the 1.8-2 ms
+    /// above: different message, later in the session. The two steady-state
+    /// numbers are not a comparison and must not be read as one. This extension logs its own equivalents and
     /// they have NOT been read yet - a different process, with a tighter
     /// memory limit, so the app's 51 ms is an indication and not this
     /// target's number.
