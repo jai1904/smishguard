@@ -48,9 +48,23 @@ final class MessageFilterExtension: ILMessageFilterExtension {
     /// score. The concern was that arm F reaches the suffix list for every
     /// dotted token - `$4.87`, `e.g.`, `1.2.3` - where arm D rejected them on
     /// a TLD list first, and at the first call that costs nothing measurable.
-    /// A steady-state score came back at 0.7 ms, but NOT against the 1.8-2 ms
-    /// above: different message, later in the session. The two steady-state
-    /// numbers are not a comparison and must not be read as one. This extension logs its own equivalents and
+    ///
+    /// Steady state, seven taps on the SAME toll-scam message arm D's 1.8-2 ms
+    /// came from: 0.8, 1.6, 2.0, 2.1, 1.9, 2.0, 1.4 ms. Median 1.9, min 0.8,
+    /// **2.6x spread on byte-identical input**. The clock is not the cause -
+    /// `DispatchTime` is nanosecond resolution and brackets only the predict
+    /// call - so the work itself varies, with core scheduling, clock ramping
+    /// and a Debug build the likely causes in that order. The app's figure is
+    /// an upper bound twice over: Debug, and `explain: true`, which this
+    /// extension does not pass.
+    ///
+    /// So the conclusion is a non-difference, not a number: arm F's steady
+    /// state is indistinguishable from arm D's, both inside 1-2 ms, and the
+    /// suffix-list concern is answered by finding no detectable cost. Arm D's
+    /// "1.8-2 ms" was itself two samples of this same distribution and should
+    /// never have been quoted as a point. A min-of-50 harness would settle it
+    /// and is deliberately not built - it would measure this app's overhead,
+    /// not the detector. This extension logs its own equivalents and
     /// they have NOT been read yet - a different process, with a tighter
     /// memory limit, so the app's 51 ms is an indication and not this
     /// target's number.

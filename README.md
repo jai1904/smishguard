@@ -488,7 +488,13 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       7,315 public-suffix rules and compiles 66 brand regexes; **1.8–2 ms**
       a message after that, so the tables are paid once. Upper bounds, since
       an Xcode Run build is Debug by default, and from the app target; the
-      extension's own log lines have not been read yet. **The on-device probe
+      extension's own log lines have not been read yet. That 1.8–2 ms is two
+      samples, and taking seven on arm F showed why that is not a figure:
+      **0.8 to 2.1 ms on byte-identical input**, median 1.9, a 2.6× spread
+      that is core scheduling and clock ramping rather than anything in the
+      model. Treat per-message cost as "1–2 ms on a Debug build" and nothing
+      finer. A min-of-50 harness would fix it and is deliberately **not**
+      built: it measures app overhead, not detection quality. **The on-device probe
       reproduces the Mac to three decimals on all four samples** — toll
       0.996, parcel 1.000, benign OTP 0.025, benign appointment 0.410,
       against 0.996 / 1.000 / 0.025 / 0.410 in the probe suite, where the
