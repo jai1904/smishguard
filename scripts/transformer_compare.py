@@ -55,6 +55,16 @@ run and none of it was chosen by looking at a test set:
   threshold    0.50, the same number every other report uses
   seeds        42, 43, 44 - all three reported, never only the best
 
+  - (Added 2026-12-14, AFTER the first three seeds were scored.) Seed 45 was
+    run for both arms because hybrid seed 43 landed 5.9 and 7.5 points below the other
+    two hybrid seeds under the `.co` composite, and three seeds cannot say
+    whether that is an outlier. Seed 45 is POST HOC by construction and is
+    flagged as such wherever it carries a conclusion. It did not answer the
+    question it was run for - one low seed in four still cannot separate a
+    rare failure from a frequent one - and it withdrew hypothesis 3's
+    conclusion instead, which nothing predicted. The `seeds` line below is
+    left as written.
+
 What this script does NOT do, deliberately:
 
   - No latency harness. `reports/adversarial.md` and the README already
@@ -141,7 +151,14 @@ POS, SEED, THR = rx.POS, rx.SEED, rx.THR
 
 MODEL_ID = "sentence-transformers/all-MiniLM-L6-v2"
 MAX_LEN, LR, BATCH, MAX_EPOCHS, VAL_FRAC = 160, 3e-5, 32, 4, 0.10
+# `--seeds 45,46` trains only those and MERGES them into the cache, so adding a
+# seed to resolve a spread does not mean refitting the ones already measured.
+# Nothing else about the configuration may vary between seeds - that is the
+# whole point of a seed - so there is no flag for anything else.
 SEEDS = [42, 43, 44]
+for _a in sys.argv[1:]:
+    if _a.startswith("--seeds="):
+        SEEDS = [int(x) for x in _a.split("=", 1)[1].split(",")]
 
 # Arm F's published row in reports/retrain.md. Asserted, not trusted: if the
 # split this script rebuilds does not reproduce these, the transformer is not
@@ -460,17 +477,29 @@ def main() -> int:
     # Merge rather than overwrite: the text-only arm and the hybrid are
     # trained in separate invocations and the report shows both.
     prev = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+    key = "runs_hybrid" if hybrid else "runs"
+    # Seeds already cached that this invocation did not retrain are kept; a
+    # seed it DID retrain replaces its old entry rather than appearing twice.
+    fresh = {r["seed"] for r in runs}
+    merged = sorted([r for r in prev.get(key, []) if r["seed"] not in fresh] + runs,
+                    key=lambda r: r["seed"])
     CACHE.parent.mkdir(exist_ok=True)
     CACHE.write_text(json.dumps({
         **prev,
         "model_id": MODEL_ID, "max_len": MAX_LEN, "lr": LR, "batch": BATCH,
-        "seeds": SEEDS, "threshold": THR,
-        ("runs_hybrid" if hybrid else "runs"): runs, "linear": lin,
+        "seeds": sorted({r["seed"] for r in merged}), "threshold": THR,
+        key: merged, "linear": lin,
         "counts": {k: len(v) for k, v in need.items()},
         "y_corpus": (c_te["label"] == POS).astype(int).tolist(),
         "val_rows": int(is_val.sum()), "val_groups": int(n_val),
+        # Cumulative across invocations, because seeds are trained
+        # incrementally. Retraining an existing seed adds time without adding
+        # a seed, which overstates the per-seed cost slightly. `--render-only`
+        # returns before this block, so re-rendering never double-counts.
         ("wall_min_hybrid" if hybrid else "wall_min"):
-            round((time.time() - t_start) / 60, 1),
+            round(prev.get("wall_min_hybrid" if hybrid else "wall_min", 0)
+                  + (time.time() - t_start) / 60, 1),
+        ("wall_seeds_hybrid" if hybrid else "wall_seeds"): len(merged),
     }))
     log(f"cached per-item probabilities -> {CACHE.relative_to(ROOT)}")
     log(f"total wall clock {(time.time() - t_start)/60:.1f} min")
@@ -505,24 +534,98 @@ def render(cache: dict) -> None:
     def hband(fn):
         return band(fn, hyb)
 
+    def n_of(v, key):
+        """Rate -> message count, so seeds are compared as integers not floats."""
+        return round(v * counts[key])
+
+    f_co_v, c_co_v = flag(lin["F"][CO]), flag(lin["C"][CO])
+    POST_HOC = {45}            # added after the first three seeds were scored
+    POST_HOC_MARK = " (post hoc)"
+
+    def co_tally(group, ref):
+        """(sig worse, n.s., sig better) under `.co`, by exact paired test."""
+        rb, rv = np.array(ref) >= THR, flag(ref)
+        sw = ns = sb = 0
+        for r in group:
+            v = flag(r["probs"][CO])
+            _, _, p = mcnemar(rb, np.array(r["probs"][CO]) >= THR)
+            if p >= 0.05:
+                ns += 1
+            elif v > rv:
+                sb += 1
+            else:
+                sw += 1
+        return sw, ns, sb
+
+    def h3_branch(group):
+        """H3's conjunction under `.co` - "beats arm C but loses to arm F" -
+        counted two ways. The hypothesis as written sets no significance
+        requirement, so the point-estimate count is the test it actually
+        stated; the paired count is the stricter reading, reported because
+        the looser one cannot distinguish a 0.7-point gap from noise."""
+        pt = sig = 0
+        for r in group:
+            v = flag(r["probs"][CO])
+            if v > c_co_v and v < f_co_v:
+                pt += 1
+            _, _, pc = mcnemar(np.array(lin["C"][CO]) >= THR,
+                               np.array(r["probs"][CO]) >= THR)
+            _, _, pf = mcnemar(np.array(lin["F"][CO]) >= THR,
+                               np.array(r["probs"][CO]) >= THR)
+            if pc < 0.05 and v > c_co_v and pf < 0.05 and v < f_co_v:
+                sig += 1
+        return pt, sig
+
+    # Same-seed `.co` direction tally, computed up front because the summary
+    # paragraph at the top of the report quotes it.
+    same_seed = []
+    for r in hyb:
+        _base = next(x for x in runs if x["seed"] == r["seed"])
+        _nb, _nc, _pv = mcnemar(np.array(_base["probs"][CO]) >= THR,
+                                np.array(r["probs"][CO]) >= THR)
+        same_seed.append({"seed": r["seed"], "text": flag(_base["probs"][CO]),
+                          "hyb": flag(r["probs"][CO]), "nb": _nb, "nc": _nc,
+                          "p": _pv})
+    n_help = sum(1 for s in same_seed if s["p"] < 0.05 and s["hyb"] > s["text"])
+    n_hurt = sum(1 for s in same_seed if s["p"] < 0.05 and s["hyb"] < s["text"])
+
     w("# Does a fine-tuned transformer beat the shipped linear model?\n")
     w("_Generated by `scripts/transformer_compare.py`._\n")
-    w("**Short answer: it is better at the parts that already worked and no")
-    w("better at the two that decide what ships. Handing it arm F's own 12")
-    w("features does not fix that - it helps on two seeds out of three and")
-    w("significantly hurts on the third.** Arm F stays.\n")
+    _t_sp = band(lambda p: flag(p[CO]))
+    w("**Short answer: it is better at the parts that already worked and *not")
+    w("reliably* better at the two that decide what ships.** Under the `.co`")
+    # Subtract the values as the tables PRINT them, so a reader checking the
+    # arithmetic against the table gets the same answer.
+    _r1 = lambda x: float(f"{100*x:.1f}")
+    w(f"composite one seed of {len(runs)} beats arm F by {_r1(_t_sp[1]) - _r1(f_co_v):.1f} points and another")
+    w(f"loses to it by {_r1(f_co_v) - _r1(_t_sp[0]):.1f}, from the same recipe and the same data.")
+    if hyb:
+        w("Handing the model arm F's own 12 features does not steady that -")
+        w(f"it significantly helps on {n_help} of {len(same_seed)} seeds and significantly hurts")
+        w(f"on {n_hurt}. **Arm F stays:** one deterministic fit, sitting inside both")
+        w("transformer bands, at 1/22 the size.\n")
+    else:
+        w("**Arm F stays.**\n")
     w("The repo ships TF-IDF plus logistic regression and had never produced")
     w("evidence that this was the right architecture. MiniLM-L6 is fine-tuned")
     w("here on **arm F's exact training split** - asserted, not assumed: the")
     w("script refits arm F and aborts unless it reproduces its published row in")
     w("`reports/retrain.md` to three decimals - and scored on the same five test")
     w("sets and the same ten adversarial operators, at the same 0.50 threshold.\n")
-    w("Every configuration choice and all three hypotheses were fixed before any")
-    w("number existed. The script's docstring carries them and git dates them to")
-    w("the commit before the one that added these tables. No hyperparameter")
-    w("search was run, the epoch was chosen on a grouped validation slice")
+    w("Every configuration choice and hypotheses 1-3 were fixed before any")
+    w("number existed, and git dates them to the commit before the one that")
+    if hyb:
+        w("added these tables; hypotheses 4 and 5 were fixed before the hybrid")
+        w("was run, but after the text-only numbers existed, and H4 quotes them.")
+    else:
+        w("added these tables.")
+    w("No hyperparameter search was run, the epoch was chosen on a grouped")
+    w("validation slice")
     w(f"({cache['val_rows']:,} rows / {cache['val_groups']:,} groups) carved from the training split")
-    w("alone, and all three seeds are reported.\n")
+    w(f"alone, and all {len(runs)} seeds are reported. One carve-out: seed 45 was added")
+    w("*after* the first three were scored, for a reason the docstring records,")
+    w(f"so it is post hoc. Every table row and every conclusion that rests on it")
+    w(f"carries a `{POST_HOC_MARK.strip()}` mark.\n")
 
     w("## The arms\n")
     w("| | input | parameters | artifact |")
@@ -557,21 +660,31 @@ def render(cache: dict) -> None:
         w(f"| {'**F (ships)**' if name == 'F' else 'C'} | " + " | ".join(row) + " |")
     for r in runs:
         row = [f.format(fn(r["probs"])) for _, fn, f in cols]
-        w(f"| transformer, seed {r['seed']} | " + " | ".join(row) + " |")
+        w(f"| transformer, seed {r['seed']}{POST_HOC_MARK if r['seed'] in POST_HOC else ''} | "
+          + " | ".join(row) + " |")
     for r in hyb:
         row = [f.format(fn(r["probs"])) for _, fn, f in cols]
-        w(f"| + URL features, seed {r['seed']} | " + " | ".join(row) + " |")
+        w(f"| + URL features, seed {r['seed']}{POST_HOC_MARK if r['seed'] in POST_HOC else ''} | "
+          + " | ".join(row) + " |")
     w("")
     w("Epoch chosen by validation loss: "
       + ", ".join(f"seed {r['seed']} -> {r['best_epoch']}" for r in runs)
-      + f". Wall clock {cache['wall_min']} min on an M-series GPU (MPS)"
-      + (f", and {cache['wall_min_hybrid']} min for the hybrid." if hyb else ".") + "\n")
+      + f". Wall clock {cache['wall_min']} min for {cache.get('wall_seeds', 3)} "
+      + "seeds on an M-series GPU (MPS)"
+      + (f", and {cache['wall_min_hybrid']} min for {cache.get('wall_seeds_hybrid', 3)} "
+         "hybrid seeds." if hyb else ".") + "\n")
     au_lo, au_hi = band(lambda p: flag(p["au"]))
+    f_au = flag(lin["F"]["au"])
+    _tie = ("beats" if n_of(au_lo, "au") < n_of(f_au, "au")
+            else "ties" if n_of(au_lo, "au") == n_of(f_au, "au") else "loses to")
     w(f"**Read the seed spread before anything else.** AU-58 false positives range")
-    w(f"{au_lo:.1%} to {au_hi:.1%} across three seeds - {round(au_lo*counts['au'])} to")
-    w(f"{round(au_hi*counts['au'])} of {counts['au']} messages. One seed would have reported either")
-    w("\"ties the shipped model\" or \"5 points worse\" depending on luck, which is")
-    w("why three were run and all three are shown.\n")
+    w(f"{au_lo:.1%} to {au_hi:.1%} across {len(runs)} seeds - {n_of(au_lo, 'au')} to")
+    w(f"{n_of(au_hi, 'au')} of {counts['au']} messages - and the `.co` composite ranges")
+    w(f"{_t_sp[0]:.1%} to {_t_sp[1]:.1%}, a {100*(_t_sp[1]-_t_sp[0]):.1f}-point swing that straddles arm F.")
+    w(f"One seed would have reported either \"{_tie} the shipped model\" or")
+    w(f"\"{100*(au_hi-f_au):.0f} points worse\" on the first axis, and either \"significantly")
+    w("worse than arm F\" or \"significantly better\" on the second, depending on")
+    w(f"luck alone. That spread is the main finding of this report.\n")
 
     w("## Hypothesis 1: English pretraining does NOT fix the Australian false positives\n")
     w("This was the axis a pretrained model could plausibly move.")
@@ -581,11 +694,39 @@ def render(cache: dict) -> None:
     w("on the English web is the one intervention that might supply what the")
     w("corpus never did. The bar was set in advance at 6-of-6 one-way discordant,")
     w("p ~= 0.03.\n")
-    f_au = flag(lin["F"]["au"])
-    w(f"The transformer lands at {au_lo:.1%}-{au_hi:.1%} against arm F's {f_au:.1%}: two seeds")
-    w("*worse*, one tied, none better. Against arm C it does help, and one seed")
-    w("clears the pre-stated bar - but arm F gets further with 12 hand-written")
-    w("features and 2 MB.\n")
+    _au_n = [n_of(flag(r["probs"]["au"]), "au") for r in runs]
+    _f_au_n = n_of(f_au, "au")
+    _worse = sum(1 for v in _au_n if v > _f_au_n)
+    _tied = sum(1 for v in _au_n if v == _f_au_n)
+    _better = sum(1 for v in _au_n if v < _f_au_n)
+    # The bar fixed in advance: 6-of-6 one-way discordant, whose exact
+    # two-sided p is 2 * 0.5**6 = 0.03125. Checked against BOTH comparators,
+    # because the hypothesis names arm F's 34.5% and the prose that followed
+    # it applied the bar to arm C.
+    _barF = _barC = 0
+    _bestC = 1.0
+    for r in runs:
+        _nb, _nc, _pv = mcnemar(~(np.array(lin["F"]["au"]) >= THR),
+                                ~(np.array(r["probs"]["au"]) >= THR))
+        if _pv <= 0.03125 and _nc > _nb:
+            _barF += 1
+        _nb, _nc, _pv = mcnemar(~(np.array(lin["C"]["au"]) >= THR),
+                                ~(np.array(r["probs"]["au"]) >= THR))
+        if _nc > _nb:
+            _bestC = min(_bestC, _pv)
+        if _pv <= 0.03125 and _nc > _nb:
+            _barC += 1
+    w(f"The transformer lands at {au_lo:.1%}-{au_hi:.1%} against arm F's {f_au:.1%}: {_worse} seeds")
+    w(f"*worse*, {_tied} tied, {'none' if _better == 0 else _better} better. Against arm C's {flag(lin['C']['au']):.1%} every")
+    w("seed improves the point estimate, but the bar stated in advance - 6-of-6")
+    w("one-way discordant, p ~= 0.03 - is cleared by none of them:")
+    w(f"{_barF} of {len(runs)} seeds against arm F, which is the arm the hypothesis names, and")
+    w(f"{_barC} of {len(runs)} against arm C, whose best seed reaches p = {_bestC:.3g} and does not")
+    w("clear 0.03125 either.\n")
+    w("**Correction.** The three-seed version of this report said one seed")
+    w("cleared the pre-stated bar. That was wrong on both comparators, and it")
+    w("was wrong before seed 45 existed; seed 45 only made it easier to see.")
+    w("Arm F gets further on this axis with 12 hand-written features and 2 MB.\n")
     w("So the encoder having read the English web does not make it acquit")
     w("Australian institutions. That points at the fine-tuning distribution")
     w("rather than at what the encoder knows, and it means this problem is still")
@@ -595,7 +736,8 @@ def render(cache: dict) -> None:
     w("## Hypothesis 2: held-out AU phishing recall settles nothing, as predicted\n")
     ap_lo, ap_hi = band(lambda p: flag(p["au_phish"]))
     w(f"The transformer scores {ap_lo:.1%}-{ap_hi:.1%} here against arm F's")
-    w(f"{flag(lin['F']['au_phish']):.1%}, and two seeds reach 100%. **That is not a finding and")
+    _n100 = sum(1 for r in runs if flag(r["probs"]["au_phish"]) >= 0.9999)
+    w(f"{flag(lin['F']['au_phish']):.1%}, and {_n100} of {len(runs)} seeds reach 100%. **That is not a finding and")
     w("is not this report's headline.** Arm F already catches 182 of 184, so the")
     w("most a competitor can gain is 2 campaigns; the paired tests below give")
     w("p = 0.5. The hypothesis said in advance that this set can only detect")
@@ -606,14 +748,33 @@ def render(cache: dict) -> None:
     w(f"Under the `.co` composite - prose homoglyphing plus the TLD swap that")
     w("blinds a TLD-list parser - the transformer holds")
     w(f"{co_lo:.1%}-{co_hi:.1%} against arm F's {flag(lin['F'][CO]):.1%} and arm C's")
-    w(f"{flag(lin['C'][CO]):.1%}. All three seeds sit **below** arm F and at or just above")
-    w("the bag of words.\n")
-    w("This is the branch hypothesis 3 named: beating arm C but losing to arm F")
-    w("under this attack says the robustness comes from reading the host")
-    w("structurally, not from model class. A transformer reading the same text")
-    w("has no `brand_mismatch` and no `nonstandard_tld`; it sees a mangled")
-    w("string and has to generalise, where arm F parses the authority and")
-    w("answers a question about it.\n")
+    _sw, _ns, _sb = co_tally(runs, lin["F"][CO])
+    w(f"{c_co_v:.1%}. Paired against arm F: {_sw} seed{'' if _sw == 1 else 's'} significantly worse,")
+    w(f"{_ns} indistinguishable, {_sb} significantly **better**.\n")
+    _pt, _sig = h3_branch(runs)
+    w("**This hypothesis's published conclusion is withdrawn.** H3 named a")
+    w("conjunction - beat arm C *and* lose to arm F - and said that pattern")
+    w("would show the robustness comes from reading the host structurally")
+    w("rather than from model class. It fails on both readings of the test:\n")
+    w(f"- **As written, on point estimates**, {_pt} of {len(runs)} seeds satisfy it. Seed 45")
+    w(f"  (post hoc) is the one that does not: at {_t_sp[1]:.1%} it beats arm F rather")
+    w("  than losing to it. This is the reading the three-seed report used, and")
+    w("  it is the sense in which a fourth seed withdrew the conclusion.")
+    w(f"- **On the paired tests**, {_sig} of {len(runs)} seeds satisfy it - and that was already")
+    w("  true of the first three. Seed 42 is not significantly better than arm")
+    w("  C (p = 0.634), and seeds 43 and 44 are not significantly worse than")
+    w("  arm F (p = 0.395, 0.246). On this reading the conclusion was never")
+    w("  established, and seed 45 only made that visible.\n")
+    w(f"Underneath both readings is arithmetic: the seed spread on this axis is")
+    w(f"{100*(_t_sp[1]-_t_sp[0]):.1f} points, while the arm-F-to-arm-C gap it was being used to")
+    w(f"explain is {100*(f_co_v-c_co_v):.1f}. **The noise is wider than the effect.** Three seeds")
+    w("hid that on point estimates because all three happened to land between")
+    w("the two linear arms.\n")
+    w("The structural reading is still the one the evidence elsewhere supports -")
+    w("`reports/adversarial.md` shows arm F's advantage here comes from parsing")
+    w("the authority, and a transformer reading the same text has no")
+    w("`brand_mismatch` and no `nonstandard_tld`. But *this* experiment does not")
+    w("establish it, and the three-seed report said it did.\n")
 
     w("## Where the transformer genuinely wins\n")
     w(f"Corpus holdout F1 {band(lambda p: f1_of(p['corpus']))[0]:.3f}-{band(lambda p: f1_of(p['corpus']))[1]:.3f} against arm F's")
@@ -633,52 +794,90 @@ def render(cache: dict) -> None:
         co_h = hband(lambda p: flag(p[CO]))
         au_h = hband(lambda p: flag(p["au"]))
         f_co, f_au2 = flag(lin["F"][CO]), flag(lin["F"]["au"])
-        w("Hypothesis 3 said the transformer loses under the `.co` composite")
-        w("because it lacks `brand_mismatch` and `nonstandard_tld`, not because")
-        w("of model class. The hybrid tests that directly: the same 12 features,")
+        w("Hypothesis 3 *predicted* that the transformer loses under the `.co`")
+        w("composite because it lacks `brand_mismatch` and `nonstandard_tld`,")
+        w("not because of model class. The hybrid was built to test that")
+        w("prediction, and was run before seed 45 withdrew it - so what follows")
+        w("tests a premise that no longer holds. It is reported anyway, because")
+        w("what it found is the same seed instability. The design: the same 12 features,")
         w("from the same parser, concatenated raw and read by the same linear")
         w("head - late fusion, the analogue of arm F's `FeatureUnion`. Same")
         w("split, schedule, loss, epoch budget and seeds as the text-only run.\n")
-        w(f"**H4 - the `.co` composite. Not reliably recovered.** The hybrid holds")
-        w(f"{co_h[0]:.1%} to {co_h[1]:.1%} against arm F's {f_co:.1%}: one seed above, one")
-        w("close, one far below - and that spread is *wider* than the text-only")
-        w(f"transformer's {band(lambda p: flag(p[CO]))[0]:.1%}-{band(lambda p: flag(p[CO]))[1]:.1%}, not narrower. Paired against arm F:")
+        _ha = sum(1 for r in hyb if flag(r["probs"][CO]) > f_co)
+        _hsw, _hns, _hsb = co_tally(hyb, lin["F"][CO])
+        w(f"**H4 - the `.co` composite. The question turns out to be malformed.**")
+        w(f"The hybrid holds {co_h[0]:.1%} to {co_h[1]:.1%} against arm F's")
+        w(f"{f_co:.1%}: {_ha} of {len(hyb)} seeds above it, {len(hyb)-_ha} below. The text-only transformer")
+        w(f"holds {_t_sp[0]:.1%} to {_t_sp[1]:.1%}. Both bands contain arm F, and the two spreads")
+        w(f"are {100*(co_h[1]-co_h[0]):.1f} and {100*(_t_sp[1]-_t_sp[0]):.1f} points against a {100*(f_co-c_co_v):.1f}-point target, so neither")
+        w("\"recovers\" nor \"fails to recover\" names anything measurable here.")
+        w("Paired against arm F:")
         pf = []
         for r in hyb:
             bl, tr = np.array(lin["F"][CO]) >= THR, np.array(r["probs"][CO]) >= THR
             pf.append(mcnemar(bl, tr)[2])
-        w("p = " + ", ".join(f"{x:.3g}" for x in pf) + " - one seed significantly")
-        w("WORSE than arm F, two indistinguishable.\n")
+        w("p = " + ", ".join(f"{x:.3g}" for x in pf)
+          + f" - {_hsw} significantly worse than arm F, {_hns} indistinguishable, "
+          + f"{_hsb} significantly better.\n")
         w("The sharpest number is the same-seed comparison against the text-only")
         w("model, which isolates the features and nothing else:\n")
         w("| seed | text only | + URL features | discordant | only text | only hybrid | exact p |")
         w("|---|---:|---:|---:|---:|---:|---:|")
-        for r in hyb:
-            base = next(x for x in runs if x["seed"] == r["seed"])
-            bl, tr = np.array(base["probs"][CO]) >= THR, np.array(r["probs"][CO]) >= THR
-            nb, nc, pv = mcnemar(bl, tr)
-            w(f"| {r['seed']} | {flag(base['probs'][CO]):.1%} | {flag(r['probs'][CO]):.1%} | "
-              f"{nb+nc} | {nb} | {nc} | {pv:.3g} |")
+        for s in same_seed:
+            w(f"| {s['seed']}{POST_HOC_MARK if s['seed'] in POST_HOC else ''} | {s['text']:.1%} | {s['hyb']:.1%} | "
+              f"{s['nb']+s['nc']} | {s['nb']} | {s['nc']} | {s['p']:.3g} |")
         w("")
         w("**The same information, fused the same way, moves the model in")
-        w("opposite directions depending on the seed** - significantly better on")
-        w("two seeds and significantly worse on the third. That is the more")
+        w(f"opposite directions depending on the seed** - significantly better on")
+        w(f"{n_help} of {len(same_seed)} seeds and significantly worse on {n_hurt}"
+          + (f", with {len(same_seed) - n_help - n_hurt} indistinguishable"
+             if len(same_seed) - n_help - n_hurt else "") + ". That is the more")
         w("interesting branch H4 named: the transformer having arm F's")
         w("information is not the same as it using that information the way arm")
         w("F does.\n")
         w(f"**H5 - Australian false positives. No new win, and the decision rule")
-        w(f"says so.** The hybrid lands at {au_h[0]:.1%}-{au_h[1]:.1%} against arm F's {f_au2:.1%}, all")
-        w("three seeds slightly worse. The rule fixed in advance was that a")
-        w("difference under 5.2 points across three seeds is not interpretable;")
-        w(f"this is {100*(au_h[0]-f_au2):.1f} to {100*(au_h[1]-f_au2):.1f} points, which is one to two messages of {counts['au']}.")
+        _h_au_n = [n_of(flag(r["probs"]["au"]), "au") for r in hyb]
+        _f2n = n_of(f_au2, "au")
+        _hw = sum(1 for v in _h_au_n if v > _f2n)
+        _hb = sum(1 for v in _h_au_n if v < _f2n)
+        _dm = sorted(abs(v - _f2n) for v in _h_au_n)
+        w(f"says so.** The hybrid lands at {au_h[0]:.1%}-{au_h[1]:.1%} against arm F's {f_au2:.1%}:")
+        w(f"{_hw} of {len(hyb)} seeds worse, {_hb} better. The best of them, {au_h[0]:.1%} or")
+        w(f"{min(_h_au_n)} of {counts['au']}, is the lowest AU-58 rate of any arm *in this report*")
+        w("- arm B reaches 6.9% and arm E 22.4% in `reports/retrain.md`, at costs")
+        w("that took both out of contention - and the rule fixed in advance says")
+        w("it is still not a result.")
+        w("That rule: a difference under 5.2 points is not interpretable, 5.2")
+        w("being the text-only transformer's own seed spread on this axis.")
+        # Signed, because the hybrid band straddles arm F: taking absolute
+        # distances here printed "3.4 to 3.4" and hid the direction.
+        _sd = sorted(v - _f2n for v in _h_au_n)
+        _pt = sorted(100*(flag(r["probs"]["au"]) - f_au2) for r in hyb)
+        w(f"This runs from {abs(_pt[0]):.1f} points better to {_pt[-1]:.1f} worse, or {abs(_sd[0])} "
+          f"message{'' if abs(_sd[0]) == 1 else 's'} better to {_sd[-1]} worse, of {counts['au']}.")
+        w(f"The threshold does not move: across all {len(runs)} text-only seeds the spread")
+        w(f"is still exactly {100*(au_hi-au_lo):.1f} points. Recomputing a threshold after seeing a")
+        w("seed is how a null becomes a result, so it is not done here.")
         w("Paired against arm F: p = "
           + ", ".join(f"{mcnemar(~(np.array(lin['F']['au']) >= THR), ~(np.array(r['probs']['au']) >= THR))[2]:.3g}" for r in hyb)
           + ". Nothing here.\n")
         bfp = hband(lambda p: flag(p["private"]))
-        w(f"One genuine candidate: held-out benign false positives at {bfp[0]:.1%}-{bfp[1]:.1%}")
-        w(f"against arm F's {flag(lin['F']['private']):.1%}, the best of any arm. Paired, only one of")
-        w("three seeds reaches significance (p = 0.0433, 18 messages recovered")
-        w("against 7 lost), so it is a lead rather than a result.\n")
+        w(f"One candidate that looked real at three seeds: held-out benign false")
+        w(f"positives at {bfp[0]:.1%}-{bfp[1]:.1%}")
+        _pb = [(r["seed"],) + mcnemar(~(np.array(lin["F"]["private"]) >= THR),
+                                      ~(np.array(r["probs"]["private"]) >= THR))
+               for r in hyb]
+        _sig = [x for x in _pb if x[3] < 0.05]
+        _rev = [x for x in _pb if x[1] > x[2]]
+        w(f"against arm F's {flag(lin['F']['private']):.1%}. **It did not replicate.** Paired,")
+        w(f"{len(_sig)} of {len(hyb)} seeds reaches significance"
+          + (f" (seed {_sig[0][0]}, p = {_sig[0][3]:.3g}, {_sig[0][2]} messages recovered"
+             f" against {_sig[0][1]} lost)" if len(_sig) == 1 else "")
+          + (f", and seed {_rev[-1][0]} reverses the sign entirely"
+             f" ({_rev[-1][2]} recovered against {_rev[-1][1]} lost, p = {_rev[-1][3]:.3g})"
+             if _rev else "") + ".")
+        w(f"One significant seed in {len(hyb)} with another pointing the other way is not")
+        w("a lead. It is the same spread as everything else in this report.\n")
 
         w("### A mechanism I proposed and then had to drop\n")
         w("The obvious explanation for H4 is that the transformer memorises the")
@@ -691,11 +890,14 @@ def render(cache: dict) -> None:
         w("not need the url block to fit its training data either.\n")
         w("So the difference lives in generalisation, not in training pressure,")
         w("and this report does not have a verified mechanism for it. The")
-        w("plausible one left, offered as a hypothesis and not a finding: arm F")
-        w("gives each feature one global weight that transfers unchanged to a")
-        w("perturbed input, where the hybrid's head reads those features")
-        w("alongside a 384-dimensional embedding that itself moves under")
-        w("perturbation. Testing that would need a different experiment.\n")
+        w("replacement offered in the three-seed version - arm F gives each")
+        w("feature one global weight that transfers unchanged to a perturbed")
+        w("input, where the hybrid's head reads those features alongside a")
+        w("384-dimensional embedding that itself moves under perturbation - **is")
+        w("undercut by seed 45.** That story is about the *features* being read")
+        w("beside a moving embedding, but the text-only model, which has no")
+        w(f"features at all, swings {100*(_t_sp[1]-_t_sp[0]):.1f} points on the same axis. Whatever")
+        w("moves under reseeding is not specific to the fused features.\n")
 
     w("## The paired tests, against the bars set in advance\n")
     w("Exact two-sided McNemar on discordant pairs. For the false-positive set,")
@@ -714,13 +916,19 @@ def render(cache: dict) -> None:
                     tr = np.array(r["probs"][key_]) >= THR
                     a, b = (~bl, ~tr) if key_ == "au" else (bl, tr)
                     nb, nc, p = mcnemar(a, b)
-                    w(f"| arm {base} vs {tag} seed {r['seed']} | {nb+nc} | {nb} | {nc} | {p:.3g} |")
+                    w(f"| arm {base} vs {tag} seed {r['seed']}"
+                      f"{POST_HOC_MARK if r['seed'] in POST_HOC else ''} | "
+                      f"{nb+nc} | {nb} | {nc} | {p:.3g} |")
         w("")
 
     w("## What this does not test\n")
-    w("- **Why the hybrid is seed-dependent.** The one mechanism tested was")
-    w("  refuted above, and the replacement is a hypothesis. A fourth seed")
-    w("  would say whether 83.5% is an outlier or the distribution.")
+    w("- **Why both arms swing about 9 points on the composites.** This is the")
+    w("  one that matters and it is unexplained. The mechanism tested was")
+    w("  refuted, the replacement is undercut above, and seed 45 - run")
+    w(f"  specifically to settle it - moved the text-only model instead. {len(runs)}")
+    w("  seeds locate the variance without explaining it, and cannot")
+    w("  separate a rare bad fit from a frequent one; that needs a seed count")
+    w("  this project has no budget for, not one more run.")
     w("- **Extension-process memory.** 45.2 MB in a short-lived process with a")
     w("  tighter limit than the app is the question that would actually block")
     w("  deployment, and it is unmeasured.")

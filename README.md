@@ -688,45 +688,75 @@ cd ios/SmishGuardCore && swift test            # parity against scikit-learn
       paraphrase evidence available is Mendeley's thesaurus augmentation,
       which is how that dataset was built rather than how attackers behave
 - [x] **Transformer fine-tune, compared on the same split and the same
-      operators — it is better at the parts that already worked and no better
-      at the two that decide what ships** (`reports/transformer.md`). MiniLM-L6
-      fine-tuned on arm F's exact training split, asserted rather than assumed:
-      the script refits arm F and aborts unless it reproduces its published row
-      to three decimals. Hypotheses and configuration were committed in
-      `a167317`, before any number existed. **It wins where it does not matter**
-      — corpus holdout F1 0.968–0.981 against 0.942, NC State recall
-      98.3–98.6% against 97.5% — and the corpus gain is not memorisation, since
-      0 of 1,861 holdout rows sit above 0.8 char-n-gram cosine to training.
-      **It does not fix the Australian false positives**, which was the one
-      axis English pretraining could plausibly have moved: 34.5–39.7% against
-      arm F's 34.5%, two seeds worse and none better, paired p = 0.55 / 0.55 /
-      1. So `au_precision.md`'s provenance diagnosis survives a 22.7M-parameter
-      attempt to refute it. **And it is less robust than arm F under the attack
-      arm F exists for**: 86.2–88.5% under the `.co` composite against 90.0%,
-      all three seeds below, which is evidence that the robustness comes from
-      parsing the host structurally rather than from model class. Held-out AU
-      phishing hits 100% on two seeds and that is **not** the headline — arm F
-      already catches 182/184, so the most anything can gain is 2 campaigns at
-      p = 0.5, exactly as the pre-registered hypothesis said. Cost: **45.2 MB
-      against 2.07 MB**, 22×, in an extension process whose memory headroom is
-      unmeasured. Three seeds, all reported; AU-58 alone spans 5 points across
-      them, so one seed would have been luck either way. **And the hybrid —
-      the transformer given arm F's own 12 features, concatenated raw and read
-      by the same linear head — does not close the gap.** Under the `.co`
-      composite it spans 83.5–91.0% against arm F's 90.0%, a *wider* spread
-      than the text-only model's, with one seed significantly worse than arm F.
-      Same-seed against the text-only transformer, the identical information
-      fused identically is significantly **better** on two seeds (p = 7e-05,
-      0.001) and significantly **worse** on the third (p = 2e-11). Australian
-      false positives move 1.7–3.4 points the wrong way, which the
-      pre-registered decision rule declares uninterpretable at this seed
-      variance. One lead worth noting: held-out benign false positives reach
-      0.9–1.6% against arm F's 2.0%, the best of any arm, though only one seed
-      of three reaches significance. The mechanism I first proposed — that the
+      operators — it is better at the parts that already worked and *not
+      reliably* better at the two that decide what ships**
+      (`reports/transformer.md`). MiniLM-L6 fine-tuned on arm F's exact
+      training split, asserted rather than assumed: the script refits arm F and
+      aborts unless it reproduces its published row to three decimals.
+      Hypotheses and configuration were committed in `a167317`, before any
+      number existed. **It wins where it does not matter** — corpus holdout F1
+      0.968–0.982 against 0.942, NC State recall 98.3–98.6% against 97.5% — and
+      the corpus gain is not memorisation, since 0 of 1,861 holdout rows sit
+      above 0.8 char-n-gram cosine to training. **It does not fix the
+      Australian false positives**, the one axis English pretraining could
+      plausibly have moved: 34.5–39.7% against arm F's 34.5%, two seeds worse,
+      two tied, none better. So `au_precision.md`'s provenance diagnosis
+      survives a 22.7M-parameter attempt to refute it. Held-out AU phishing
+      hits 100% on two seeds and that is **not** the headline — arm F already
+      catches 182/184, so the most anything can gain is 2 campaigns at p = 0.5,
+      exactly as the pre-registered hypothesis said. Cost: **45.2 MB against
+      2.07 MB**, 22×, in an extension process whose memory headroom is
+      unmeasured.
+- [x] **A fourth seed withdrew two of that report's published conclusions.**
+      Seed 45 was added after the first three were scored — post hoc, and
+      labelled so — to test whether one bad hybrid seed was an outlier. It
+      answered a different question. **(1) The claim that the transformer is
+      less robust than arm F under the attack arm F exists for is withdrawn.**
+      Across four seeds the `.co` composite spans 86.2–95.5% against arm F's
+      90.0%: one seed significantly *worse* (p = 0.005), two indistinguishable,
+      and seed 45 significantly **better** (p = 2.15e-06). H3's branch — beat arm C
+      *and* lose to arm F — fails on both readings of the test. On point
+      estimates, which is how the hypothesis is written and how the three-seed
+      report read it, 3 of 4 seeds fit and seed 45 is the one that breaks it.
+      On the paired tests, 0 of 4 fit, and that was already true of the first
+      three (seed 42 is not significantly better than arm C, p = 0.634; seeds
+      43 and 44 are not significantly worse than arm F, p = 0.395 / 0.246), so
+      on that reading it was never established and seed 45 only made it
+      visible. The seed spread on that axis is 9.2 points against the
+      4.5-point arm-F-to-arm-C gap it was being used to explain — **the noise
+      is wider than the effect**, and three seeds hid it because all three
+      happened to land between the two linear arms. The structural reading is still what
+      `reports/adversarial.md` supports on its own evidence; this experiment
+      simply does not establish it. **(2) The claim that one seed cleared
+      hypothesis 1's pre-stated bar is withdrawn** — it clears on neither
+      comparator (0 of 4 against arm F, which the hypothesis names; 0 of 4
+      against arm C, best p = 0.0386 against a 0.03125 bar), and it was wrong
+      before seed 45 existed. Arm F still ships: one deterministic fit, inside
+      both transformer bands, at 1/22 the size — and picking a seed for its
+      `.co` score would be selecting on a held-out set, which this project's
+      rules forbid
+- [x] **The hybrid — the transformer given arm F's own 12 features,
+      concatenated raw and read by the same linear head — does not steady it
+      either.** Under the `.co` composite it spans 83.5–93.4% against arm F's
+      90.0%, two seeds above and two below, one significantly worse
+      (p = 5.9e-06) and one significantly better (p = 0.0067). Same-seed
+      against the text-only transformer, the identical information fused
+      identically is significantly **better** on two seeds (p = 7e-05, 0.001)
+      and significantly **worse** on two (p = 2e-11, 0.0015). Australian false
+      positives span 31.0–37.9% against arm F's 34.5% — seed 45's 31.0% is the
+      lowest of any arm in that report, though arms B and E reach 6.9% and
+      22.4% in `retrain.md` at costs that removed them from contention, and
+      the pre-registered rule still
+      declares it uninterpretable, the gap being 3.4 points against a 5.2-point
+      floor that four seeds leave unchanged. The benign-false-positive lead
+      reported at three seeds (0.9–1.6% against 2.0%) **did not replicate**:
+      seed 45 reverses the sign. Two mechanisms proposed, both dead — that the
       transformer memorises through its text pathway so nothing forces it to
-      use the features — was tested and **refuted**: arm F also fits its own
-      training set at 99.86%, and zeroing its 12 URL weights only drops that to
-      98.96%, so neither model needs the URL block to fit training data
+      use the features is **refuted** (arm F also fits its own training set at
+      99.86%, and zeroing its 12 URL weights only drops that to 98.96%), and
+      the replacement, that the hybrid's head reads the features beside a
+      moving embedding, is **undercut** by the text-only model swinging just as
+      far with no features at all. What moves under reseeding is unexplained
 - [x] Linear model exported to JSON + exact Swift reimplementation (parity 4.44e-16)
 - [x] `ILMessageFilterExtension` handler written and typechecked against the iOS 27.2 SDK
 - [x] Xcode app + extension targets, signed with a free Personal Team and running on a physical iPhone (iOS 27.2.1)
